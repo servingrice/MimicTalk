@@ -27,20 +27,22 @@ public class RetrievalTest {
         List<String> sample=StyleGuide.samples(many,many.corpus.pairs());
         assert sample.size()==150&&sample.get(0).startsWith("おはよう28")&&sample.get(149).startsWith("おはよう177");
         int[] calls={0};
-        many.manual=StyleGuide.create(many,sample,false,prompt->{
+        many.manual=StyleGuide.create(many,sample,ChatFormat.QWEN,prompt->{
             calls[0]++;
             if(prompt.length()>1250)return new JapaneseReply.Result(-1,"",0);
-            return new JapaneseReply.Result(0,"・落ち着いて相手を気遣い、短い文で話す。\n・承諾・同意は短く、明るい言葉で返す。\n・句点：常に使われる。\n・絵文字：使わない。\n・「不要な会話を引用している」\n・語尾は「だよ",30);
+            return new JapaneseReply.Result(0,"・共感を示す\n・共感を示す\n・表情：笑顔\n語尾は「だよ」\n敬語1%・タメ口99%\n・丁寧にお答えします",30);
         });
         assert calls[0]>2;
-        assert many.manual.length()>=200&&many.manual.length()<=300:many.manual;
-        assert many.manual.contains("相手を気遣い")&&many.manual.contains("私")&&many.manual.contains("ユウくん")&&many.manual.contains("100%");
-        assert many.manual.contains("承諾・同意")&&!many.manual.contains("常に使われる")&&!many.manual.contains("絵文字：")&&!many.manual.contains("不要な会話")&&!many.manual.contains("語尾は「だよ");
+        assert many.manual.length()<=150:many.manual;
+        assert many.manual.contains("共感を示す")&&many.manual.contains("私")&&!many.manual.contains("ユウくん");
+        assert many.manual.indexOf("共感を示す")==many.manual.lastIndexOf("共感を示す");
+        assert !many.manual.contains("%")&&!many.manual.contains("表情")&&!many.manual.contains("お答え");
+        assert many.report().contains("100%");
         Persona tiny=new Persona();
         tiny.observe(false,"うん");
-        String sparse=StyleGuide.create(tiny,StyleGuide.samples(tiny,Collections.emptyList()),false,
+        String sparse=StyleGuide.create(tiny,StyleGuide.samples(tiny,Collections.emptyList()),ChatFormat.QWEN,
             arg->new JapaneseReply.Result(0,"不明",2));
-        assert sparse.length()>=200&&sparse.length()<=300:sparse;
+        assert !sparse.isEmpty()&&sparse.length()<=150:sparse;
         Retrieval.Nearest top=new Retrieval.Nearest(new float[]{2,0});
         top.consider("境界","正",Retrieval.serialize(new float[]{3,4}));
         assert top.pairs.size()==1;
@@ -59,7 +61,7 @@ public class RetrievalTest {
         assert !JapaneseReply.usable("好きな食べ物は？","おはよう！またね！");
         assert Conversation.bubbleDelay("")==500&&Conversation.bubbleDelay("あ".repeat(80))==1500;
         assert Conversation.bubbleDelay("はい")<Conversation.bubbleDelay("それもいいね");
-        assert JapaneseReply.TEMPERATURE==.8f&&JapaneseReply.LIMIT==120&&JapaneseReply.REPEAT_PENALTY==1.12f&&StyleGuide.TEMPERATURE==.2f;
+        assert JapaneseReply.TEMPERATURE==.6f&&JapaneseReply.LIMIT==120&&JapaneseReply.REPEAT_PENALTY==1.08f&&StyleGuide.TEMPERATURE==.2f;
         System.out.println("PASS 60-second bursts, 2 triggers, profile batches, cosine top-3, bubble timing");
     }
 }

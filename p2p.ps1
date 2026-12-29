@@ -31,7 +31,7 @@ if ($Development) {
     }
     $xml.Save((Join-Path $PSScriptRoot $manifest))
 }
-javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar;rtc/classes.jar" -d classes48 Main.java Lab.java InferService.java PeerService.java MessengerApp.java Wire.java Talk.java Persona.java Retrieval.java StyleGuide.java JapaneseReply.java ChatMemory.java Mirror.java Relay.java Discovery.java Mailbox.java Delivery.java MailJob.java Rhythm.java ReplyAlarm.java Conversation.java LineHistory.java LineImport.java LineShare.java LabScreen.java
+javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar;rtc/classes.jar" -d classes48 Main.java Lab.java InferService.java PeerService.java MessengerApp.java Wire.java Talk.java Persona.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java ChatMemory.java Mirror.java Relay.java Discovery.java Mailbox.java Delivery.java MailJob.java Rhythm.java ReplyAlarm.java Conversation.java LineHistory.java LineImport.java LineShare.java LabScreen.java
 Assert-ProbeExit
 jar cf app.jar -C classes48 jp
 Assert-ProbeExit

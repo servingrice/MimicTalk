@@ -44,6 +44,8 @@ adb install -r ./Local-Lab-dev.apk
 
 複数台ある場合は adb -s 端末ID install -r ./Local-Lab-dev.apk を使います。開発版 S24 Local Lab Dev は jp.local.probe.dev です。配布版の履歴、設定、モデルへのアクセス権は引き継ぎません。LINEの共有先でも Dev を選んでください。配布版の削除は不要です。dev.jks は再ビルドにも必要なローカルテスト鍵です。公開や配布には使わないでください。
 
+生成モデルは GGUF のアーキテクチャから判別します。ChatFormat.java で Qwen3 と Swallow、Gemma 4、LLM-jp のターン形式を切り替えます。システム指示に生の集計値や分析文が入らないこと、絵文字と笑いの判定が20通中1通と21通中1通で変わることを PersonaTest で確認します。口調の保存形式を変更したら Mirror.signature の版を更新してください。
+
 ## 開発の引き継ぎ
 
 Codex では復元した S24-Lab をプロジェクトとして開きます。画面は Main.java と LabScreen.java、トークは Talk.java、LINE共有は LineShare.java と LineImport.java、履歴解析は LineHistory.java、会話のタイミングは Rhythm.java と Conversation.java、推論は InferService.java と probe.cpp、Termux は signal_server.py です。Javaファイルを追加したら p2p.ps1 の javac の対象も更新します。サーバーのテストには別途 Python 3 を使います。

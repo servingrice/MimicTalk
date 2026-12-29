@@ -60,7 +60,7 @@ final class ChatMemory {
         List<Retrieval.Pair> pairs=p.corpus.pairs();
         List<String> rows=StyleGuide.samples(p,pairs);
         progress.accept("口調を分析中  "+rows.size()+"件");
-        String guide=StyleGuide.create(p,rows,lab.jp,prompt->{
+        String guide=StyleGuide.create(p,rows,lab.format,prompt->{
             if(cancelled.getAsBoolean())throw new IllegalStateException("cancel");
             return lab.decode(prompt,StyleGuide.LIMIT,StyleGuide.TEMPERATURE,1f);
         });

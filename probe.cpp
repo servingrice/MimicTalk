@@ -13,7 +13,7 @@ struct Engine {
     atomic<bool> cancel{false};
     Paging paging;
     vector<llama_token> cached;
-    bool jp=false; int threads=6; cpu_set_t originalMask{}; bool pinned=false;
+    bool jp=false,gemma=false; int threads=6; cpu_set_t originalMask{}; bool pinned=false;
     ~Engine(){
         if(ctx){llama_detach_threadpool(ctx);llama_free(ctx);}
         if(pool)ggml_threadpool_free(pool);
@@ -38,6 +38,7 @@ API(void,stopRun)(JNIEnv*,jobject,jlong ptr){((Engine*)ptr)->cancel=true;}
 API(void,resetRun)(JNIEnv*,jobject,jlong ptr){((Engine*)ptr)->cancel=false;}
 API(jint,threads)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->threads;}
 API(jboolean,isJP)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->jp;}
+API(jboolean,isGemma)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->gemma;}
 API(jlong,load)(JNIEnv*,jobject,jint fd,jboolean embedding){
     try {
         static bool init=[](){llama_backend_init();return true;}();
@@ -56,7 +57,8 @@ API(jlong,load)(JNIEnv*,jobject,jint fd,jboolean embedding){
         char arch[64]={};llama_model_meta_val_str(e->model,"general.architecture",arch,sizeof(arch));
         e->jp=string(arch)=="llama"&&llama_vocab_n_tokens(v)==196608&&
               string(llama_vocab_get_text(v,10))=="<|start|>";
-        if(!e->jp && string(arch)!="qwen3")return 0;
+        e->gemma=string(arch)=="gemma4";
+        if(!e->jp && !e->gemma && string(arch)!="qwen3")return 0;
         char family[128]={};
         llama_model_meta_val_str(e->model,"general.basename",family,sizeof(family));
         if(embedding!=(string(family)=="qwen3-embedding"))return 0;
@@ -68,8 +70,10 @@ API(jlong,load)(JNIEnv*,jobject,jint fd,jboolean embedding){
             c.n_ctx=c.n_batch=c.n_ubatch=512;
         }
         int cores=sysconf(_SC_NPROCESSORS_ONLN); e->threads=std::max(1,std::min(6,cores-2)); c.n_threads=c.n_threads_batch=e->threads;c.flash_attn_type=LLAMA_FLASH_ATTN_TYPE_ENABLED;
-        if(e->jp){
-            c.type_k=c.type_v=GGML_TYPE_Q8_0;
+        // Limit the KV working set when a large, memory-mapped model shares RAM with Android.
+        if(!embedding&&!e->gemma&&st.st_size>3000000000LL)c.type_k=c.type_v=GGML_TYPE_Q8_0;
+        if(e->jp||(!embedding&&st.st_size>3500000000LL)){
+            // On large GGUFs, prefetch the next layers and retain the hot tail.
             e->paging.init(e->model);c.cb_eval=Paging::eval;c.cb_eval_user_data=&e->paging;
         }
         c.abort_callback=[](void* p){return ((Engine*)p)->cancel.load(memory_order_relaxed);};

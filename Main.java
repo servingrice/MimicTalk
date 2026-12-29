@@ -147,7 +147,7 @@ public class Main extends Activity {
                     label(chat,"",9,muted);
                     label(chat,"モデルを登録して始める",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
                     label(chat,"上のカードから「GGUFを追加」を選びます。複数のファイルを長押しで選択して登録できます。",14,muted);
-                    label(chat,"Qwen3 0.6B  ·  速度重視\nQwen3 1.7B  ·  速度と品質のバランス\nLLM-jp-4 8B  ·  高負荷\nQwen3-Embedding 0.6B  ·  AIトークの検索用",14,teal);
+                    label(chat,"Qwen3 0.6B  ·  速度重視\nQwen3 1.7B  ·  速度と品質のバランス\nQwen3-Swallow 8B / Gemma 4 E4B / LLM-jp-4 8B  ·  高負荷\nQwen3-Embedding 0.6B  ·  AIトークの検索用",14,teal);
                 }else label(chat,"回答は端末内で生成します。別のアプリに移っても生成を続けます。会話は保存しません。",14,muted);
             }
             for(int i=0;i<lab.chat.size();i++)answer=bubble(lab.chat.get(i),i%2==0);

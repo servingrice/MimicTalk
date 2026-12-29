@@ -29,7 +29,7 @@ final class Mirror {
         });
     }
     String signature(Persona p){
-        return ChatMemory.encoderKey(lab.embedding)+"guide2|"+lab.model+"|"+p.source+"|"+p.name;
+        return ChatMemory.encoderKey(lab.embedding)+"guide5|"+lab.model+"|"+p.source+"|"+p.name;
     }
     boolean ready(Persona p){
         return p!=null&&lab.engine!=0&&!lab.embedding.isEmpty()&&!p.manual.isEmpty()&&signature(p).equals(p.signature);
@@ -163,7 +163,7 @@ final class Mirror {
             }
             List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,input,lab);
             found=examples.size();
-            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.jp,starter,history,examples,prompt->{
+            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,prompt->{
                 if(cancelled)return new JapaneseReply.Result(2,"",0);
                 return lab.decode(prompt,JapaneseReply.LIMIT,JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
             });

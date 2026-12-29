@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 /** Local chat only. Do not feed rejected completions into the next prompt. */
 final class JapaneseReply {
     static final int INVALID=-3, LIMIT=120;
-    static final float TEMPERATURE=.8f, REPEAT_PENALTY=1.12f;
+    static final float TEMPERATURE=.6f, REPEAT_PENALTY=1.08f;
     static final Pattern KANA=Pattern.compile("[ぁ-ゖァ-ヺ]");
     static final Pattern SHORT=Pattern.compile("^(了解|大丈夫|感謝|同感|賛成|最高|本当|当然|明日|今日|今夜|週末|無理|残念|何時|何分|何処|何|[0-9０-９]{1,2}時([0-9０-９]{1,2}分)?)[。？！!?〜笑w]*$");
     static final Pattern META=Pattern.compile("(?i)<\\||</?think|\\uFFFD|(?:^|\\n)\\s*(?:AI|user|assistant|system|自分|相手|返信例?|回答|質問例?)\\s*[:：]|返信本文|相手の発言|チャットの返信|言語モデル|プロンプト");
@@ -66,8 +66,9 @@ final class JapaneseReply {
         }
         return new Result(r.code,s,r.tokens);
     }
+    static final Pattern BROKEN_END=Pattern.compile("(?:食べ|飲み|行き|会い|帰り|見|やり|し)たいだ(?:よ|ね)");
     static boolean usable(String q,String answer){
-        if(!readable(answer)||SERVICE.matcher(answer).find()||Persona.SECRET.matcher(answer).find())return false;
+        if(!readable(answer)||BROKEN_END.matcher(answer).find()||SERVICE.matcher(answer).find()||Persona.SECRET.matcher(answer).find())return false;
         if(Conversation.kind(q)==0&&!GREETING.matcher(q).find()&&GREETING.matcher(answer).find())return false;
         String a=normalized(answer);
         String input=normalized(q);
@@ -102,13 +103,13 @@ final class JapaneseReply {
 
     // Only the prefix is constant. The exact token cache in probe.cpp also reuses
     // any unchanged turns that happen to follow it.
-    static Result generate(Persona style,String input,boolean jp,boolean starter,
+    static Result generate(Persona style,String input,ChatFormat format,boolean starter,
                            List<String[]> history,List<Retrieval.Pair> hits,Decoder decoder){
-        String head=style.prefix(jp);
+        String head=style.prefix(format);
         List<String> examples=new ArrayList<>();
         if(!starter)for(Retrieval.Pair ex:hits){
             if(examples.size()==Retrieval.TOP)break;
-            examples.add(Persona.pair("【過去の参考例】"+tail(ex.trigger,100),Persona.clip(ex.reply,120),jp));
+            examples.add(format.pair("【過去の参考例】"+tail(ex.trigger,100),Persona.clip(ex.reply,120)));
         }
         String last="";
         List<String[]> clean=new ArrayList<>();
@@ -118,13 +119,13 @@ final class JapaneseReply {
         boolean follow=follows(input,clean);
         // A standalone greeting starts a fresh exchange, even inside the 45-minute window.
         if(!hello)for(String[] turn:clean){
-            past.add(Persona.pair((follow?"":"【前の話題】")+tail(turn[0],240),turn[1],jp));
+            past.add(format.pair((follow?"":"【前の話題】")+tail(turn[0],240),turn[1]));
             last=turn[1];
         }
         String current=input;
         Result first;
         while(true){
-            first=decoder.decode(head+String.join("",examples)+String.join("",past)+Persona.question(current,jp));
+            first=decoder.decode(head+String.join("",examples)+String.join("",past)+format.question(current));
             if(first.code!=-1)break;
             if(!past.isEmpty())past.remove(0);
             else if(!examples.isEmpty())examples.remove(examples.size()-1);
@@ -144,8 +145,8 @@ final class JapaneseReply {
         String hint=starter?"新しい話題で自然な一言だけ。":"次の文に日本語で一言だけ答えて。挨拶や呼びかけは不要。\n";
         if(hello)hint="友人からの挨拶です。同じ時間帯の挨拶を自然に返してください。\n";
         String start=hello?opening(input):"";
-        Result second=greet(start,decoder.decode(head+Persona.question(hint+tail(input,400),jp)+start));
-        if(second.code==-1)second=decoder.decode(head+Persona.question(hint+tail(input,180),jp));
+        Result second=greet(start,decoder.decode(head+format.question(hint+tail(input,400))+start));
+        if(second.code==-1)second=decoder.decode(head+format.question(hint+tail(input,180)));
         if(second.code==2)return second;
         if(valid(second,input)&&(!good||score(input,second.text,last)>score(input,first.text,last)))return second;
         if(good)return first;

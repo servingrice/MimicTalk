@@ -17,7 +17,7 @@ public class Lab extends Application {
     native void release(long h);
     native void stopRun(long h);
     native void resetRun(long h);
-    native boolean isJP(long h); native int threads(long h);
+    native boolean isJP(long h); native boolean isGemma(long h); native int threads(long h);
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final Handler main=new Handler(Looper.getMainLooper());
     static final int IDLE=0,LOADING=1,PENDING=2,RUNNING=3;
@@ -26,7 +26,8 @@ public class Lab extends Application {
     private long searchEngine;
     private String searchURI="";
     volatile String embedding="";
-    boolean jp,stop;
+    boolean stop;
+    ChatFormat format=ChatFormat.QWEN;
     String status="モデルを選択してください",meta="端末内で処理  /  外部通信なし",metrics="初回応答  —      生成速度  —";
     String model="",title="S24 Local Lab",draft="";
     final ArrayList<String> chat=new ArrayList<>();
@@ -69,6 +70,8 @@ public class Lab extends Application {
     }
     static String shortName(String name){
         String n=name.toLowerCase(Locale.ROOT);
+        if(n.contains("qwen3-swallow-8b"))return "Qwen3-Swallow  8B";
+        if(n.contains("gemma-4-e4b"))return "Gemma 4  E4B";
         if(n.equals("qwen3-0.6b-q4_0.gguf"))return "Qwen3  0.6B";
         if(n.equals("qwen3-1.7b-q4_0.gguf"))return "Qwen3  1.7B";
         if(n.equals("llm-jp-4-8b-instruct-q3_k_m.gguf"))return "LLM-jp-4  8B";
@@ -78,6 +81,7 @@ public class Lab extends Application {
         String n=name.toLowerCase(Locale.ROOT);
         if(n.contains("0.6b"))return "最速";
         if(n.contains("1.7b"))return "バランス";
+        if(n.contains("gemma-4")||n.contains("swallow"))return "大容量・高負荷";
         if(n.contains("llm-jp"))return "日本語・高負荷";
         return "追加モデル";
     }
@@ -155,12 +159,12 @@ public class Lab extends Application {
             main.post(()->{
                 state=IDLE;engine=got;revision++;
                 if(got!=0){
-                    model=uri;jp=isJP(got);status="準備完了";
+                    model=uri;format=isGemma(got)?ChatFormat.GEMMA:isJP(got)?ChatFormat.LLM_JP:ChatFormat.QWEN;status="準備完了";
                     prefs.edit().putString("last",uri).apply();
                     meta=String.format(Locale.US,"%.2f GB    /    読込 %.2f 秒    /    CPU × %d",bytes/1e9,(SystemClock.elapsedRealtime()-time)/1000.0,threads(got));
                 }else if(!uri.isEmpty()){
                     status="読み込み失敗";
-                    meta="LLM-jp-4 8B / Qwen3 の対応GGUFを再選択";
+                    meta="Qwen3 / Qwen3-Swallow / Gemma 4 / LLM-jp-4 の対応GGUFを再選択";
                     prefs.edit().remove("last").apply();
                 }else{status="モデルを解放しました";prefs.edit().remove("last").apply();}
                 if(MessengerApp.instance!=null)MessengerApp.instance.mirror.modelChanged();
@@ -169,13 +173,12 @@ public class Lab extends Application {
         });
     }
     String turn;
-    boolean fresh;
+    boolean fresh,benchmark;
     void begin(String msg,boolean standard){
         if(state!=IDLE||engine==0||msg.isEmpty())return;
+        benchmark=standard;
         if(standard)clear();
-        String clean=msg.replace("<|","＜|");
-        turn=jp?"<|start|>user<|message|>"+clean+"<|end|><|start|>assistant<|channel|>final<|message|>":
-            "<|im_start|>user\n"+clean+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+        turn=format.question(msg);
         fresh=history.isEmpty();draft="";stop=false;
         state=PENDING;status="生成を開始…";metrics="最初のトークンを待っています";
         chat.add(msg);chat.add("…");revision++;
@@ -220,8 +223,9 @@ public class Lab extends Application {
             count=0;text="";lastPost=first=0;beginNanos=System.nanoTime();
             int rc;
             if(job!=null){try{rc=job.infer();}catch(RuntimeException e){rc=-2;}}else do{
-                String prompt=(jp?"":"<|im_start|>system\n自然な日本語で短く答えて。返信文だけを書いて。<|im_end|>\n")+String.join("",prev)+turn;
-                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh,0f,1f);
+                String prompt=(format==ChatFormat.LLM_JP?"":format.system("自然な日本語で短く答えて。返信文だけを書いて。"))+String.join("",prev)+turn;
+                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh,
+                    benchmark?0f:JapaneseReply.TEMPERATURE,benchmark?1f:JapaneseReply.REPEAT_PENALTY);
                 if(rc!=-1||prev.isEmpty())break;
                 prev.removeFirst();
             }while(true);
@@ -239,7 +243,7 @@ public class Lab extends Application {
                 if(job!=null)job.finish(success);else if(text.trim().isEmpty())chat.set(chat.size()-1,status);
                 if(success&&job==null){
                     history.clear();history.addAll(prev);
-                    history.add(turn+text+(jp?"<|end|>":"<|im_end|>\n"));
+                    history.add(turn+text+format.end());
                 }
                 if(job!=null){
                     status=previousStatus;

@@ -9,6 +9,10 @@ Android 11 以降の arm64-v8a・x86_64 向け検証用APKです。AIモデル�
 3. 相手の「AI」を開くと、初回は口調を分析して検索データを作ります。件数が多いと数分以上かかります。「学習済み」が出たら送信できます。「学習内容」にはマニュアル、会話ペア数、直近の検索件数が表示されます。同じ履歴とモデルなら次回は保存済みの結果を使います。
 4. 以前の開発版で保存した履歴も利用できます。連投の判定には保存済みの推定時刻を使い、同じテキストを同じ配役で再度取り込むと元の時刻を補います。配布版と開発版は保存先が別です。
 
+### 大型モデルを試す場合
+
+「GGUFを追加」で [Qwen3-Swallow-8B-SFT-v0.2 の Q3_K_M](https://huggingface.co/mmnga-o/Qwen3-Swallow-8B-SFT-v0.2-gguf/blob/70d77c73962e9e7571ee3c4f25324f270fcdbe53/Qwen3-Swallow-8B-SFT-v0.2-Q3_K_M.gguf) または [Gemma 4 E4B IT の Q4_0](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/blob/8903cb408c7df39cde2ed15fac397e6d7be92951/gemma-4-E4B-it-Q4_0.gguf) を選べます。テキスト用の本体ファイルだけを使います。複数登録した場合も生成用は一度に1つです。S24では1件の短い返信にも数十秒から数分かかることがあります。待ち時間を短くするにはホームの「選択」から Qwen3 1.7B に切り替えます。
+
 ## v4.8 LINEから直接共有する
 
 1. LINEのトークを開き、右上のメニュー →「設定」→「トーク履歴を送信」を選びます。[LINE公式ヘルプ](https://help.line.me/line/smartphone?contentId=20007388&lang=ja)
@@ -42,9 +46,11 @@ Android 11 以降の arm64-v8a・x86_64 向け検証用APKです。AIモデル�
 
 取り込んだ吹き出しはそのまま残します。分析時には同じ人が1分以内に続けて送った文を `||` でまとめます。自分の直前1〜2発言をきっかけとして、相手の実際の返信と組にします。きっかけのベクトル、例文、口調マニュアルはトーク別に端末内のSQLiteに平文で保存し、トークを削除すると一緒に削除されます。
 
-口調マニュアルは最新150組を上限に、生成モデルが温度0.2で分析します。少ない場合は利用できる分だけ使います。長い履歴は分割し、一人称、呼び方、敬語の比率、平均文字数、句読点、笑い、絵文字、語尾、口癖、連投の集計を合わせて200〜300文字程度にまとめます。各項目は表現に基づく推定です。
+最新150組を上限に、生成モデルが温度0.2でテキスト上の返し方を分析します。長い履歴は分割し、候補に合う特徴を重複なく抽出します。一人称と呼び方は事前に決めた語だけを数え、各上位2語までを採用します。絵文字と笑い表現は、個々の表現が相手の発言の5%以上に現れた場合だけ例示します。同じ1通での繰り返しは1回です。
 
-返信では役割・制約・マニュアルを先頭に固定し、過去の例、最近の会話、最新の入力を続けます。温度0.8、繰り返しペナルティ1.12、候補ごとに最大120トークンです。日本語が崩れた場合や質問の丸写しなどを検出すると、例と過去のAI会話を外して再生成します。単独の挨拶は新しい話題として扱います。時間帯がずれたり案内文が混じったりした場合、再生成では挨拶の冒頭を補います。どちらも使えないときはエラーを表示します。文法や事実の正しさは保証できません。
+敬語の割合などの数値は「学習内容」の「履歴の集計」に表示します。会話のシステム指示は役割や書式を含めて150文字以内の日本語にまとめます。過去の長い要約は初回に自動更新します。
+
+返信では役割・制約・マニュアルを先頭に固定し、過去の例、最近の会話、最新の入力を続けます。温度0.6、繰り返しペナルティ1.08、候補ごとに最大120トークンです。日本語が崩れた場合や質問の丸写しなどを検出すると、例と過去のAI会話を外して再生成します。単独の挨拶は新しい話題として扱います。時間帯がずれたり案内文が混じったりした場合、再生成では挨拶の冒頭を補います。どちらも使えないときはエラーを表示します。文法や事実の正しさは保証できません。
 
 ## v4.6 会話の区切り・AIからの話しかけ・連投
 
@@ -172,7 +178,7 @@ Windows 10 / 11 の初期設定は [開発ガイド](DEVELOPMENT.md) を参照�
 ./p2p.ps1
 python test_signal.py
 python test_mail.py
-javac -encoding UTF-8 -d unit Persona.java Retrieval.java StyleGuide.java JapaneseReply.java Conversation.java Rhythm.java LineHistory.java LineHistoryTest.java PersonaTest.java RetrievalTest.java
+javac -encoding UTF-8 -d unit Persona.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java Conversation.java Rhythm.java LineHistory.java LineHistoryTest.java PersonaTest.java RetrievalTest.java
 java -ea -cp unit jp.local.probe.PersonaTest
 java -ea -cp unit jp.local.probe.RetrievalTest
 java -ea -cp unit jp.local.probe.LineHistoryTest

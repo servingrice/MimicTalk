@@ -29,7 +29,7 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 
 ### ホーム・端末内推論
 
-- Main.java、LabScreen.java、Lab.java、InferService.java、probe.cpp、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
+- Main.java、LabScreen.java、Lab.java、InferService.java、ChatFormat.java、probe.cpp、paging.h、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
 - AIの学習は直近1,000通からの口調抽出と検索。モデルの重みは更新しない。Persona.java と StyleGuide.java が統計と口調マニュアルを作り、Retrieval.java と ChatMemory.java が会話ペア、ベクトル検索とSQLite保存を担当する。Mirror.java は学習、AI履歴、生成を調整し、JapaneseReply.java が日本語を確認する。検索用の Qwen3-Embedding と生成用のモデルは別のコンテキストを使う。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
 
 ### 本人トーク・通信
@@ -40,7 +40,7 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 
 ### AIトーク・時間制御
 
-- Rhythm.java、Conversation.java、Mirror.java、ReplyAlarm.java。AI入力は400文字、返信は最大120トークン。送信後すぐ生成し、演算中の通知に本文を載せず、画面に生成途中や進捗を出さない。生成後、送信時を起点に生成時間を含めて既読、返信の順で表示する。生成済みの予約は SQLite に保存する。
+- Rhythm.java、Conversation.java、Mirror.java、ReplyAlarm.java。AI入力は400文字、返信は最大120トークン、温度0.6、繰り返しペナルティ1.08。統計は画面専用とし、役割を含む固定指示は150文字以内にする。送信後すぐ生成し、演算中の通知に本文を載せず、画面に生成途中や進捗を出さない。生成後、送信時を起点に生成時間を含めて既読、返信の順で表示する。生成済みの予約は SQLite に保存する。
 - 45分以上の空白で会話を区切り、既読のみで終わる場合もある。1分以内の連投をまとめ、生成文の || で吹き出しを分ける。2通目以降は0.5〜1.5秒ずつ空ける。ユーザーの追加送信時は古い未表示分を破棄してまとめ直す。AI発信は相手別に停止でき、返事がない間は繰り返さない。履歴消去時は対応する予約も消す。
 
 ### LINE の取り込み

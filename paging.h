@@ -14,31 +14,34 @@ struct Paging {
             if(a<b) madvise((void*)a,b-a,action);
         }
     };
-    Range layer[32];
-    int stream=17;
+    std::vector<Range> layer;
+    int layers=0,stream=0;
     void init(llama_model* model){
+        layers=llama_model_n_layer(model);
+        layer.resize(layers);
         uintptr_t page=sysconf(_SC_PAGESIZE);
         for(auto &kv:llama_internal_get_tensor_map(model)){
             int i=-1;
-            if(sscanf(kv.first.c_str(),"blk.%d.",&i)!=1||i<0||i>=32)continue;
+            if(sscanf(kv.first.c_str(),"blk.%d.",&i)!=1||i<0||i>=layers)continue;
+            // MADV_DONTNEED is safe only for weights backed by the GGUF file.
+            if(!kv.second->buffer||strcmp(ggml_backend_buffer_name(kv.second->buffer),"CPU_Mapped"))continue;
             auto p=(uintptr_t)kv.second->data;
             auto len=ggml_nbytes(kv.second);
             if(!p||len<1024*1024)continue;
             layer[i].a=std::min(layer[i].a,p&~(page-1));
             layer[i].b=std::max(layer[i].b,(p+len+page-1)&~(page-1));
         }
-        for(int i=0;i<stream;i++){
-            if(layer[i].b-layer[i].a>256UL*1024*1024){stream=0;return;}
-            layer[i].advise(MADV_SEQUENTIAL);
-        }
+        for(const auto &range:layer)if(range.a>=range.b||range.b-range.a>256UL*1024*1024)return;
+        stream=layers/2+1;
+        for(int i=0;i<stream;i++)layer[i].advise(MADV_SEQUENTIAL);
     }
     static bool eval(ggml_tensor* t,bool ask,void* user){
         auto &p=*(Paging*)user;
         if(strncmp(t->name,"l_out-",6)!=0)return false;
         int i=atoi(t->name+6);
-        if(ask)return i>=0&&i<32;
+        if(ask)return p.stream>0&&i>=0&&i<p.layers;
         if(i>=0&&i<p.stream)p.layer[i].advise(MADV_DONTNEED);
-        if(i>=0&&i<32)p.layer[(i+2)%32].advise(MADV_WILLNEED);
+        if(i>=0&&i<p.layers)p.layer[(i+2)%p.layers].advise(MADV_WILLNEED);
         return true;
     }
 };
