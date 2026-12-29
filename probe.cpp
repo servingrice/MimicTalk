@@ -81,7 +81,7 @@ API(jlong,load)(JNIEnv*,jobject,jint fd){
         return (jlong)e.release();
     } catch(...){return 0;}
 }
-API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh){
+API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh,jboolean chat){
     auto e=(Engine*)ptr;
     try{
         auto v=llama_model_get_vocab(e->model);
@@ -105,7 +105,15 @@ API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jbool
             if(e->cancel)return 2;
             int rc=e->append(tok.data()+i,min(128,n-i));if(rc)return rc;
         }
-        unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(),llama_sampler_free);
+        // Only penalize repetitions within this answer. Do not penalize words in the
+        // user's message or in examples, which may be needed to answer the question.
+        unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(
+            llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
+        if(chat){
+            llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_k(40));
+            llama_sampler_chain_add(sampler.get(),llama_sampler_init_penalties(40,1.08f,0.25f,0.0f));
+        }
+        llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
         string reply;
         for(int i=1;i<=limit;i++){
             if(e->cancel)return 2;

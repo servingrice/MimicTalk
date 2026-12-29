@@ -30,7 +30,7 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 ### ホーム・端末内推論
 
 - Main.java、LabScreen.java、Lab.java、InferService.java、probe.cpp、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
-- AIの学習は本人との直近1,000通から特徴と例を選んでプロンプトに反映する方式。モデルの重みは更新しない。Persona.java が表現を集計し、Mirror.java が生成を調整する。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
+- AIの学習は本人との直近1,000通から特徴と例を選んでプロンプトに反映する方式。モデルの重みは更新しない。Persona.java が口調の集計と返信例の選択、JapaneseReply.java が日本語の出力チェックと再生成、Mirror.java がAI履歴の取得と推論の呼び出しを担当する。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
 
 ### 本人トーク・通信
 

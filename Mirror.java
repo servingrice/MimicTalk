@@ -24,10 +24,10 @@ final class Mirror {
         worker.execute(()->{
             if(token!=generation)return;
             Persona p=new Persona();
-            try(Cursor c=app.db.rawQuery("SELECT mine,body FROM (SELECT rowid AS seq,mine,body FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT 1000) ORDER BY seq",new String[]{key})){
+            try(Cursor c=app.db.rawQuery("SELECT mine,body,stamp FROM (SELECT rowid AS seq,mine,body,stamp FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT 1000) ORDER BY seq",new String[]{key})){
                 while(c.moveToNext()){
                     if(token!=generation)return;
-                    p.observe(c.getInt(0)!=0,c.getString(1));
+                    p.observe(c.getInt(0)!=0,c.getString(1),c.getLong(2));
                 }
             }
             lab.main.post(()->{if(token==generation){profile=p;app.publish();}});
@@ -120,33 +120,27 @@ final class Mirror {
         }
         int infer(){
             if(cancelled)return 2;
-            ArrayDeque<String> history=new ArrayDeque<>();
-            try(Cursor c=app.db.rawQuery("SELECT q,reply,ok,kind FROM ai_turns WHERE room=? AND ok IN (1,4,5) ORDER BY seq DESC LIMIT 12",new String[]{key})){
+            LinkedList<String[]> history=new LinkedList<>();
+            try(Cursor c=app.db.rawQuery("SELECT q,reply,ok,kind FROM ai_turns WHERE room=? AND ok IN (1,4,5) AND sent>=? ORDER BY seq DESC LIMIT 12",new String[]{key,Long.toString(sent-Conversation.BREAK)})){
                 String q="",answer="";
                 while(c.moveToNext()){
                     if(c.getInt(2)==1){
-                        if(!q.isEmpty())history.addFirst(Persona.pair(q,answer,lab.jp));
+                        if(!q.isEmpty())history.addFirst(new String[]{q,answer});
                         if(history.size()>=4){q="";break;}
                         answer=c.getString(1)+(q.isEmpty()&&!answer.isEmpty()?"\n"+answer:"");
                         q=c.getInt(3)==1?"（会話の始まり）":c.getString(0);
                     }else if(!q.isEmpty()&&q.length()<800)q=c.getString(0)+"\n"+q;
                 }
-                if(!answer.isEmpty()&&history.size()<4)history.addFirst(Persona.pair(q,answer,lab.jp));
+                if(!answer.isEmpty()&&history.size()<4)history.addFirst(new String[]{q,answer});
             }
-            String instruction=starter?"":(input.contains("\n")?"相手の連投をひとまとまりとして読んで。":"")+
-                (count>1?"自然につながる短いメッセージを"+count+"通、改行で区切り、番号なしで書いて。":"短く一通だけ返して。")+
-                "毎回質問を付けず、締めくくりには短い相づちで終えて。";
-            String head=style.prefix(input,lab.jp,false),turn=Persona.question(instruction.isEmpty()?input:instruction+"\n相手の発言：\n"+input,lab.jp);
-            while(!cancelled){
-                int rc=lab.run(lab.engine,(head+String.join("",history)+turn).getBytes(StandardCharsets.UTF_8),64,false);
-                if(rc!=-1)return rc;
-                if(history.isEmpty()){
-                    String shortTurn=Persona.question(instruction+"\n"+input.substring(Math.max(0,input.length()-400)),lab.jp);
-                    return lab.run(lab.engine,(style.prefix(input,lab.jp,true)+shortTurn).getBytes(StandardCharsets.UTF_8),64,false);
-                }
-                history.removeFirst();
-            }
-            return 2;
+            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.jp,starter,count,history,prompt->{
+                if(cancelled)return new JapaneseReply.Result(2,"",0);
+                lab.text="";lab.count=0;
+                int code=lab.run(lab.engine,prompt.getBytes(StandardCharsets.UTF_8),64,false,true);
+                return new JapaneseReply.Result(code,lab.text,lab.count);
+            });
+            lab.text=best.text;lab.count=best.tokens;
+            return cancelled?2:best.code;
         }
         void finish(boolean ok){
             if(cancelled)return;

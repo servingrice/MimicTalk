@@ -12,7 +12,7 @@ import java.util.concurrent.*;
 public class Lab extends Application {
     static { System.loadLibrary("probe"); }
     native long load(int fd);
-    native int run(long h,byte[] text,int limit,boolean fresh);
+    native int run(long h,byte[] text,int limit,boolean fresh,boolean chat);
     native void release(long h);
     native void stopRun(long h);
     native void resetRun(long h);
@@ -147,6 +147,7 @@ public class Lab extends Application {
         long now=System.nanoTime();if(n==1)first=now;
         count=n;last=now;
         text=new String(bytes,StandardCharsets.UTF_8);
+        if(job!=null)return;
         if(n!=1 && now-lastPost<55000000L)return;
         push(now);
     }
@@ -173,16 +174,17 @@ public class Lab extends Application {
             int rc;
             if(job!=null){try{rc=job.infer();}catch(RuntimeException e){rc=-2;}}else do{
                 String prompt=(jp?"":"<|im_start|>system\n自然な日本語で短く答えて。返信文だけを書いて。<|im_end|>\n")+String.join("",prev)+turn;
-                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh);
+                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh,false);
                 if(rc!=-1||prev.isEmpty())break;
                 prev.removeFirst();
             }while(true);
-            if(count>0)push(last);
+            if(count>0&&job==null)push(last);
             int code=rc;
             main.post(()->{
                 boolean success=(code==0||code==1)&&count>0&&!text.trim().isEmpty()&&!stop;
                 if(stop||code==2)status="停止しました";
                 else if(code==-1)status="入力が長すぎます";
+                else if(code==JapaneseReply.INVALID)status="自然な日本語の返信を作れませんでした。質問を言い換えるか、別のモデルを試してください。";
                 else if(code<0)status="推論エラー";
                 else if(!success)status="出力なし";
                 else status=code==1?"生成完了  ·  64トークン上限":"生成完了";

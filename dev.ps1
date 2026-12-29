@@ -23,7 +23,7 @@ try {
     }
     if ($missing.Count) { throw "Missing: $($missing -join ', '). Run ./dev.ps1 -InstallSdk" }
     New-Item -Force -ItemType Directory unit | Out-Null
-    javac -encoding UTF-8 -d unit Persona.java Rhythm.java Conversation.java LineHistory.java Relay.java Discovery.java PersonaTest.java RhythmTest.java ConversationTest.java LineHistoryTest.java DiscoveryTest.java
+    javac -encoding UTF-8 -d unit Persona.java JapaneseReply.java Rhythm.java Conversation.java LineHistory.java Relay.java Discovery.java PersonaTest.java RhythmTest.java ConversationTest.java LineHistoryTest.java DiscoveryTest.java
     if ($LASTEXITCODE) { throw 'Test compilation failed' }
     foreach ($test in 'Persona','Rhythm','Conversation','LineHistory','Discovery') {
         java -ea -cp unit "jp.local.probe.${test}Test"
