@@ -101,6 +101,7 @@ final class Mirror {
         void progress(String message){
             lab.main.post(()->{if(!outdated()&&lab.job==this){style.progress=message;app.publish();}});
         }
+        boolean opening;
         int count;
         volatile boolean cancelled;
         void cancel(){cancelled=true;if(lab.state==Lab.RUNNING)lab.stopRun(lab.engine);}
@@ -133,6 +134,7 @@ final class Mirror {
                 }
                 app.db.execSQL("UPDATE ai_turns SET ok=4,reply='',opened=CASE WHEN opened=0 THEN ? ELSE MIN(opened,?) END,due=0 WHERE room=? AND kind=0 AND ok IN (2,3)",
                     new Object[]{sent+flow.collect(),sent+flow.collect(),key});
+                opening=ReplyAlarm.Timer.aiOpening(app.db,key,sent);
                 seq=timer.enqueue(key,q,sent);
                 app.db.setTransactionSuccessful();
             }finally{app.db.endTransaction();}

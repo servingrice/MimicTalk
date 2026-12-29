@@ -177,6 +177,29 @@ public class Talk extends LabScreen {
         }
         return current.isEmpty()&&value.equals(automatic)?"":value;
     }
+    void timingRow(LinearLayout parent,String title,Rhythm.Stats stats,boolean imported){
+        LinearLayout line=row(parent);
+        label(line,title,13,ink).setWidth(dp(60));
+        TextView read=label(line,stats==null?"既読まで":stats.readText(imported),13,muted);
+        TextView reply=label(line,stats==null?"返信まで":Rhythm.summary(stats.replies),13,ink);
+        weight(read);weight(reply);
+        if(stats==null){strong(read);strong(reply);}
+    }
+    void showTiming(LinearLayout form,Rhythm rhythm,boolean imported){
+        strong(label(form,"\n送信からの時間（中央値）",16,ink));
+        label(form,"直近50通を送信時刻で分類。最初の発言と45分以上の空白後は「開始」、それ以外は「途中」です。1分以内の連投は先頭の区分を引き継ぎます。",13,muted);
+        if(imported)label(form,"LINE履歴に既読時刻はありません。既読は返信時間の約1/4で推定し、同じ分の発言の秒数は補間しています。",13,muted);
+        timingRow(form,"",null,imported);
+        timingRow(form,"全体",rhythm.stats(null,false),imported);
+        for(Rhythm.Period period:Rhythm.Period.values()){
+            TextView header=label(form,period.label+"　"+period.hours,14,purple);
+            strong(header);header.setBackground(bg(pale,8));pad(header,8,5);
+            header.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
+            timingRow(form,"開始",rhythm.stats(period,true),imported);
+            timingRow(form,"途中",rhythm.stats(period,false),imported);
+        }
+        label(form,"記録がない場合は近い条件の履歴を使い、履歴もなければ推定します。",13,muted);
+    }
     void showStyle(Persona p){
         String roomKey=a.id;
         ScrollView scroll=new ScrollView(this);
@@ -185,8 +208,8 @@ public class Talk extends LabScreen {
         label(form,"空欄で保存すると自動抽出に戻ります。2つ指定するときは「・」で区切ります。",13,muted);
         EditText first=termField(form,"AIの自分の呼び方（一人称）",p.firstPerson(),p.autoFirst());
         EditText second=termField(form,"ユーザーへの呼び方（二人称）",p.secondPerson(),p.autoSecond());
-        label(form,p.report()+"\n\n"+(a.imported()?"LINE履歴の既読と分内の秒数は推定です。\n\n":"")
-            +a.mirror.timer.flow(roomKey).report()+"\n\n"+a.mirror.timer.rhythm(roomKey).report(),14,ink);
+        showTiming(form,a.mirror.timer.rhythm(roomKey),a.imported());
+        label(form,a.mirror.timer.flow(roomKey).report()+"\n\n"+p.report(),14,ink);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("話し方と会話のリズム").setView(scroll)
             .setNeutralButton(a.mirror.automatic(roomKey)?"AI発信をオフ":"AI発信をオン",null)
             .setNegativeButton("閉じる",null).setPositiveButton("保存",null).create();

@@ -44,6 +44,8 @@ adb install -r ./Local-Lab-dev.apk
 
 複数台ある場合は adb -s 端末ID install -r ./Local-Lab-dev.apk を使います。開発版 S24 Local Lab Dev は jp.local.probe.dev です。配布版の履歴、設定、モデルへのアクセス権は引き継ぎません。LINEの共有先でも Dev を選んでください。配布版の削除は不要です。dev.jks は再ビルドにも必要なローカルテスト鍵です。公開や配布には使わないでください。
 
+RhythmTest は朝・昼・晩と開始・途中の6区分、東京とニューヨークの時刻境界、45分の区切り、連投、既読推定、記録不足時の参照順を検証します。端末では ReplyAlarm.Timer.rhythm と aiOpening を使い、直近50通の先頭が連投の途中の場合、LINEの元時刻と補間時刻が異なる場合、AIの返信が予約中の場合も確認します。
+
 生成モデルは GGUF のアーキテクチャから判別します。ChatFormat.java で Qwen3 と Swallow、Gemma 4、LLM-jp のターン形式を切り替えます。システム指示に生の集計値や分析文が入らないこと、絵文字と笑いの判定が20通中1通と21通中1通で変わることを PersonaTest で確認します。AddressTerms.java の動的候補、5回の閾値、語の境界、手動指定と解除、各テンプレートに渡す本文の150文字制限も確認します。口調の保存形式を変更したら Mirror.signature の版を更新してください。
 
 ## 開発の引き継ぎ

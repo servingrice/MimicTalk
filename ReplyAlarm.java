@@ -38,10 +38,43 @@ public final class ReplyAlarm extends BroadcastReceiver {
             }finally{db.endTransaction();}
             lab.main.post(wake);
         }
-        Rhythm rhythm(String key){
+        // Walk backwards over an outgoing burst. Older timestamps supply context
+        // only, so the first of the 50 sampled messages isn't always a new chat.
+        static boolean opening(Cursor previous,long sent){
+            while(previous.moveToNext()){
+                long stamp=previous.getLong(1),gap=sent-stamp;
+                if(gap<0)continue;
+                if(!Rhythm.burst(previous.getInt(0)==1,gap))return gap>=Conversation.BREAK;
+                sent=stamp;
+            }
+            return true;
+        }
+        static boolean aiOpening(SQLiteDatabase db,String key,long sent){
+            // Only a delivered answer counts as an incoming event. A pending
+            // reply's due time, a cancelled starter or a read receipt does not.
+            try(Cursor c=db.rawQuery("SELECT ok<>1,CASE WHEN ok=1 THEN MAX(sent,due) ELSE sent END "
+                +"FROM ai_turns WHERE room=? AND (kind=0 OR ok=1) ORDER BY seq DESC",new String[]{key})){
+                return opening(c,sent);
+            }
+        }
+        Rhythm rhythm(String key){return rhythm(db,key);}
+        static Rhythm rhythm(SQLiteDatabase db,String key){
             Rhythm r=new Rhythm();
-            try(Cursor c=db.rawQuery("SELECT mine,stamp,seen_at,n FROM (SELECT rowid AS seq,mine,stamp,seen_at,length(body) AS n FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq",new String[]{key})){
-                while(c.moveToNext())r.observe(c.getInt(0)==1,c.getLong(1),c.getLong(2),c.getInt(3));
+            String source=" FROM msgs m LEFT JOIN line_clock t ON t.room=m.room AND t.mid=m.mid WHERE m.room=?";
+            String clock="COALESCE(t.original,m.stamp)";
+            String sql="SELECT * FROM (SELECT m.rowid AS seq,m.mine,m.stamp,m.seen_at,length(m.body),"
+                +clock+source+" ORDER BY m.rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq";
+            try(Cursor c=db.rawQuery(sql,new String[]{key})){
+                while(c.moveToNext()){
+                    boolean mine=c.getInt(1)==1;
+                    if(c.isFirst()&&mine&&c.getCount()==Persona.WINDOW){
+                        try(Cursor prior=db.rawQuery("SELECT m.mine,"+clock+source+" AND m.rowid<? ORDER BY m.rowid DESC",
+                                new String[]{key,c.getString(0)})){
+                            r.firstOpening=opening(prior,c.getLong(5));
+                        }
+                    }
+                    r.observe(mine,c.getLong(2),c.getLong(3),c.getInt(4),c.getLong(5));
+                }
             }
             return r;
         }
@@ -66,7 +99,7 @@ public final class ReplyAlarm extends BroadcastReceiver {
                 Conversation flow=flow(job.key);
                 Random rng=new Random();
                 String body=job.silent?"":lab.text.trim();
-                long[] times=rhythm(job.key).plan(job.sent,now,job.input.length(),body.length(),0,0,rng);
+                long[] times=rhythm(job.key).plan(job.sent,now,job.input.length(),body.length(),0,0,job.opening,rng);
                 times[1]=Math.max(job.sent+flow.collect(),times[1]);
                 db.beginTransaction();
                 try{
