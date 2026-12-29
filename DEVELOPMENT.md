@@ -61,3 +61,7 @@ git log --oneline -3
 新しいクローンでは main に開発環境が含まれます。[AGENTS.md](AGENTS.md) に各機能の経緯とテスト項目があります。開発を別PCに渡すときは、対象の変更だけをコミットし、GitHub への書き込み権限のあるアカウントで作業ブランチを push します。移動先では同じブランチを開き、未保存の変更がないことを確認して git pull --ff-only で同期します。
 
 旧移行パックの dev/windows は main と別履歴です。作業中の変更を保存したうえで git fetch origin を実行し、git diff HEAD origin/main で差分を確認してください。独自の変更がなければ git switch main で main に移り、git pull --ff-only で更新できます。独自の変更は別ブランチに残し、必要なコミットだけを新しい main から分岐したブランチに取り込みます。秘密鍵、実トーク履歴、招待コードは追加しないでください。
+
+## QR招待
+
+p2p.ps1 は初回に Maven Central から ZXing Core 3.5.3 を取得し、ビルドごとに SHA-256 を照合します。ライセンスは assets/zxing-license.txt に同梱しています。InviteQrTest.java は端末上で合成画像を4方向に回転し、各招待形式と無関係なURLの拒否を検証します。実機2台ではカメラ許可と拒否、作成直後の表示、再表示、読み取り、参加前のキャンセル、手入力、既存のトークの再接続も確認してください。

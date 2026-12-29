@@ -22,8 +22,10 @@ public class Talk extends LabScreen {
     boolean room,visible,ai,prepareStart;
     Lab lab;
     LineImport importer;
+    static final int SCAN=783;
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==SCAN&&result==RESULT_OK&&data!=null)setup(false,data.getStringExtra("invite"));
         if(request==LineImport.PICK&&result==RESULT_OK&&data!=null)importer.read(data.getData());
     }
     final Map<String,String> drafts=new HashMap<>();
@@ -76,6 +78,9 @@ public class Talk extends LabScreen {
         LinearLayout opts=row(card);
         Button create=button(opts,"新規トーク",true,v->setup(true));weight(create);
         Button join=button(opts,"招待から参加",false,v->setup(false));weight(join);
+        LinearLayout scan=row(card);
+        Button qr=button(scan,"QRコードを読み取って参加",false,v->startActivityForResult(new Intent(this,QrScan.class),SCAN));
+        weight(qr);qr.setTextColor(ink);qr.setBackground(bg(light,14));
         LinearLayout lineCard=col();items.addView(lineCard,-1,-2);pad(lineCard,13,9);lineCard.setBackground(bg(pale,16));
         LinearLayout importRow=row(lineCard);
         Button load=button(importRow,"LINEのトーク履歴を読み込む",true,v->importer.choose());weight(load);load.setBackground(bg(purple,14));
@@ -97,11 +102,17 @@ public class Talk extends LabScreen {
         }
         label(items,"暗号化中継は相手が不在でも7日間保管。P2Pは次回の直接接続時に送信します。",13,muted);
     }
-    void setup(boolean host){
+    void setup(boolean host){setup(host,null);}
+    void setup(boolean host,String scanned){
         LinearLayout form=col();pad(form,21,12);label(form,"自分の表示名",14,muted);
         EditText nick=field(form,"表示名",a.name(),24);nick.setSingleLine();
-        label(form,host?"Termux サーバーの URL":"相手から受け取った招待コード",14,muted);
+        if(scanned!=null){
+            String destination=scanned.startsWith("LAB42-")?"自動検索（LAB42）":scanned.split("#")[0];
+            strong(label(form,"招待QRを読み取りました",16,teal));
+            label(form,"接続先　"+destination,15,ink);
+        }else label(form,host?"Termux サーバーの URL":"相手から受け取った招待コード",14,muted);
         EditText spec=field(form,host?"http://192.168.1.10:8787":"URL#コード",host?a.pref.getString("base",""):"",512);
+        if(scanned!=null)spec.setVisibility(View.GONE);
         spec.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);spec.setMaxLines(3);spec.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         label(form,host?"同じWi-FiはURL、別回線は --auto で表示される LAB42- から始まる文字列。自動検索にntfy.shを使います。":"信頼できる相手の招待だけを使用してください。LAB42はntfy.shで中継先を検索します。直接接続では相手とIPアドレスを交換します。",13,muted);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(host?"トークを作成":"トークに参加").setView(form)
@@ -110,24 +121,49 @@ public class Talk extends LabScreen {
             String name=nick.getText().toString().trim();
             if(name.isEmpty()){nick.setError("表示名を入力");return;}
             try{
-                String input=spec.getText().toString().trim();
+                String input=scanned!=null?scanned:spec.getText().toString().trim();
                 String code=host?Wire.invite(input):Wire.verify(input);
                 boolean relay=code.startsWith("LAB42-")||code.substring(code.indexOf('#')+1).length()==65;
                 String key=a.add(code,host);
                 a.pref.edit().putString("nick",name).putString("base",relay?"":code.split("#")[0]).apply();
-                dialog.dismiss();open(key);
-            }catch(Exception e){spec.setError(host?"URLまたはLAB42から始まるサーバー設定を確認してください":"招待コードを確認してください");}
+                dialog.dismiss();open(key,host);
+            }catch(Exception e){if(scanned!=null){note("招待を確認できませんでした");return;}spec.setError(host?"URLまたはLAB42から始まるサーバー設定を確認してください":"招待コードを確認してください");}
         });
     }
-    void open(String key){
+    void open(String key){open(key,false);}
+    void open(String key,boolean showQr){
         if(key.startsWith("line-")){showAI(key);return;}
-        Runnable go=()->{a.select(key);if(!a.id.equals(key)){list();return;}conversation(false);if(a.wire==null)a.open(true);};
+        Runnable go=()->{a.select(key);if(!a.id.equals(key)){list();return;}conversation(false);if(a.wire==null)a.open(true);if(showQr&&a.owner)showInvite();};
         if(a.wire!=null&&!a.id.equals(key))new AlertDialog.Builder(this).setMessage("現在の相手と切断して切り替えますか？")
             .setPositiveButton("切り替え",(d,i)->go.run()).setNegativeButton("戻る",null).show();
         else go.run();
     }
-    void copyInvite(){
-        ClipData clip=ClipData.newPlainText("P2P 招待",a.code);
+    void showInvite(){
+        if(!a.owner||a.imported())return;
+        String code=a.code;
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout form=col();pad(form,18,8);form.setBackgroundColor(white);scroll.addView(form);
+        label(form,"相手のトーク一覧で「QRコードを読み取って参加」を選んでください。",15,ink);
+        try{
+            int size=Math.min(dp(280),getResources().getDisplayMetrics().widthPixels-dp(100));
+            ImageView qr=new ImageView(this);qr.setContentDescription("トーク招待QRコード");
+            qr.setImageBitmap(InviteQr.render(code,size));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size);lp.gravity=Gravity.CENTER;
+            form.addView(qr,lp);
+        }catch(Exception e){label(form,"QRコードを作れません。コピーして招待してください。",14,muted);}
+        strong(label(form,"招待は信頼できる相手1人だけに見せてください。",14,teal));
+        TextView raw=label(form,code,13,muted);raw.setVisibility(View.GONE);
+        button(form,"招待コードを表示",false,v->{
+            boolean show=raw.getVisibility()!=View.VISIBLE;
+            raw.setVisibility(show?View.VISIBLE:View.GONE);
+            ((Button)v).setText(show?"招待コードを隠す":"招待コードを表示");
+        });
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("QRコードで招待").setView(scroll)
+            .setPositiveButton("コピー",(d,i)->copyInvite(code)).setNegativeButton("閉じる",null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+    }
+    void copyInvite(String code){
+        ClipData clip=ClipData.newPlainText("P2P 招待",code);
         PersistableBundle extra=new PersistableBundle();extra.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extra);
         getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);note("招待コードをコピーしました。相手1人だけに渡してください。");
     }
@@ -146,14 +182,13 @@ public class Talk extends LabScreen {
     }
     void menu(){
         ArrayList<String> choices=new ArrayList<>();
-        if(a.owner)choices.add("招待コードを表示");
+        if(a.owner)choices.add("QRコードで招待");
         if(a.isRelay())choices.add("中継先の自動検索");
         choices.add("この端末からトークを削除");
         String[] options=choices.toArray(new String[0]);
         new AlertDialog.Builder(this).setTitle(a.peer).setItems(options,(d,i)->{
             if(options[i].equals("中継先の自動検索")){migrate();return;}
-            if(a.owner&&i==0){new AlertDialog.Builder(this).setTitle("招待コード").setMessage(a.code)
-                .setPositiveButton("コピー",(b,k)->copyInvite()).setNegativeButton("閉じる",null).show();return;}
+            if(a.owner&&i==0){showInvite();return;}
             new AlertDialog.Builder(this).setTitle("このトークを削除しますか？").setMessage(a.imported()?"取り込んだ履歴・学習内容・AIの会話と予約を削除します。元のファイルは残ります。":"この端末の履歴・送信待ち・招待が消えます。中継に預けたメッセージは削除後も届く場合があります。")
                 .setPositiveButton("削除",(b,k)->{if(running()){note("返信処理の終了後に削除できます");return;}
                     stash();drafts.remove(a.id+"true");drafts.remove(a.id+"false");a.remove();list();}).setNegativeButton("戻る",null).show();
@@ -271,7 +306,7 @@ public class Talk extends LabScreen {
         link=button(bar,"",false,v->{if(a.wire!=null)a.pause();else a.open(true);});
         if(a.owner){
             LinearLayout r=row(root);TextView tip=label(r,"招待は1人だけに共有",12,muted);weight(tip);
-            button(r,"招待をコピー",false,v->copyInvite());
+            button(r,"QRで招待",false,v->showInvite());
         }
         }
         }

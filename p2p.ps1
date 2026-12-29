@@ -10,6 +10,11 @@ Copy-Item nativeBase/libprobe.so dual/lib/arm64-v8a/
 Copy-Item nativeX/libprobe.so dual/lib/x86_64/
 Copy-Item rtc/jni/arm64-v8a/*.so dual/lib/arm64-v8a/
 Copy-Item rtc/jni/x86_64/*.so dual/lib/x86_64/
+$qrHash='8D8064C1636FDAEF7189DD9055C7D59950A8940A12F2293956446EC3C109FD82'
+if (!(Test-Path zxing-core.jar)) {
+    Invoke-WebRequest 'https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar' -OutFile zxing-core.jar
+}
+if ((Get-FileHash zxing-core.jar -Algorithm SHA256).Hash -ne $qrHash) { throw 'ZXing SHA-256 mismatch' }
 Copy-Item llama/LICENSE assets/llama-license.txt
 $apk = 'Local-Lab-v4.8.apk'
 $keyStore = 'test.jks'
@@ -31,11 +36,11 @@ if ($Development) {
     }
     $xml.Save((Join-Path $PSScriptRoot $manifest))
 }
-javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar;rtc/classes.jar" -d classes48 Main.java Lab.java InferService.java PeerService.java MessengerApp.java Wire.java Talk.java Persona.java AddressTerms.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java ChatMemory.java Mirror.java Relay.java Discovery.java Mailbox.java Delivery.java MailJob.java Rhythm.java ReplyAlarm.java Conversation.java LineHistory.java LineImport.java LineShare.java LabScreen.java
+javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar;rtc/classes.jar;zxing-core.jar" -d classes48 Main.java Lab.java InferService.java PeerService.java MessengerApp.java Wire.java Talk.java InviteQr.java QrScan.java Persona.java AddressTerms.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java ChatMemory.java Mirror.java Relay.java Discovery.java Mailbox.java Delivery.java MailJob.java Rhythm.java ReplyAlarm.java Conversation.java LineHistory.java LineImport.java LineShare.java LabScreen.java
 Assert-ProbeExit
 jar cf app.jar -C classes48 jp
 Assert-ProbeExit
-& "$bt\d8.bat" --min-api 30 --lib $jar --output dual app.jar rtc/classes.jar
+& "$bt\d8.bat" --min-api 30 --lib $jar --output dual app.jar rtc/classes.jar zxing-core.jar
 Assert-ProbeExit
 & "$bt\aapt2.exe" compile --dir res -o resources.zip
 Assert-ProbeExit
