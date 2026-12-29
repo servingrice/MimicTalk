@@ -25,7 +25,7 @@ public class RetrievalTest {
             many.observe(false,"ユウくん、ありがとう！",i*200000L+10000);
         }
         List<String> sample=StyleGuide.samples(many,many.corpus.pairs());
-        assert sample.size()==150&&sample.get(0).startsWith("おはよう28")&&sample.get(149).startsWith("おはよう177");
+        assert sample.size()==50&&sample.get(0).startsWith("おはよう128")&&sample.get(49).startsWith("おはよう177");
         int[] calls={0};
         many.manual=StyleGuide.create(many,sample,ChatFormat.QWEN,prompt->{
             calls[0]++;
@@ -61,6 +61,28 @@ public class RetrievalTest {
         assert !JapaneseReply.usable("好きな食べ物は？","おはよう！またね！");
         assert Conversation.bubbleDelay("")==500&&Conversation.bubbleDelay("あ".repeat(80))==1500;
         assert Conversation.bubbleDelay("はい")<Conversation.bubbleDelay("それもいいね");
+        assert Persona.WINDOW==50;
+        Persona paced=new Persona();
+        for(int i=0;i<10;i++){
+            paced.observe(false,"今日はどうするの",i*180000L);
+            if(i<3)paced.observe(false,"どこか行こうかな",i*180000L+1000);
+        }
+        assert paced.average()==8;
+        int multi=0;
+        for(int i=0;i<10;i++)if(paced.bubbles(i)>1)multi++;
+        assert multi==3&&paced.tokenBudget(1)<paced.tokenBudget(2);
+        JapaneseReply.Result one=JapaneseReply.shape(new JapaneseReply.Result(0,"了解だよ||また明日",9),1,8);
+        assert one.text.equals("了解だよ");
+        JapaneseReply.Result two=JapaneseReply.shape(new JapaneseReply.Result(0,"行こう！駅前で会おう",9),2,8);
+        assert two.text.equals("行こう！||駅前で会おう");
+        assert JapaneseReply.shape(new JapaneseReply.Result(0,"いいね",3),2,8).text.equals("いいね");
+        int[] invalid={0};
+        JapaneseReply.Result retry=JapaneseReply.generate(paced,"夕飯どうする？",ChatFormat.QWEN,false,
+            Collections.emptyList(),Collections.emptyList(),1,prompt->{
+                invalid[0]++;
+                return new JapaneseReply.Result(0,prompt.contains("返信形式")?"garbage":"カレーにしよ",6);
+            });
+        assert invalid[0]==3&&retry.text.equals("カレーにしよ");
         assert JapaneseReply.TEMPERATURE==.6f&&JapaneseReply.LIMIT==120&&JapaneseReply.REPEAT_PENALTY==1.08f&&StyleGuide.TEMPERATURE==.2f;
         System.out.println("PASS 60-second bursts, 2 triggers, profile batches, cosine top-3, bubble timing");
     }

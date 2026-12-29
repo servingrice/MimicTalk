@@ -5,6 +5,7 @@ import java.text.Normalizer;
 
 /** A profile of one peer's messages. The preceding local turn is only a retrieval key. */
 final class Persona {
+    static final int WINDOW=50;
     static final String PICTO="[\\x{1F300}-\\x{1F3FA}\\x{1F400}-\\x{1FAFF}\\x{2600}-\\x{27BF}]\\uFE0F?[\\x{1F3FB}-\\x{1F3FF}]?";
     static final Pattern EMOJI=Pattern.compile(PICTO+"(?:\\u200D"+PICTO+")*");
     static final List<String> FIRST=Arrays.asList("わたし","わたくし","あたし","私","俺","おれ","オレ","僕","ぼく","ボク","うち","ウチ","自分","ワイ");
@@ -104,13 +105,28 @@ final class Persona {
         int tenths=count*1000/Math.max(1,n);
         return tenths%10==0?Integer.toString(tenths/10):tenths/10+"."+tenths%10;
     }
+    int average(){return n==0?16:Math.max(1,Math.round((float)chars/n));}
+    // Distribute multi-bubble turns across replies, including short sessions.
+    int bubbles(long previous){
+        int total=0;
+        List<Integer> bursts=new ArrayList<>();
+        for(Retrieval.Turn t:corpus.turns)if(!t.mine){
+            total++;
+            if(t.count>1)bursts.add(Math.min(3,t.count));
+        }
+        if(bursts.isEmpty())return 1;
+        long before=(previous*bursts.size()+total/2)/total;
+        long after=((previous+1)*bursts.size()+total/2)/total;
+        return before==after?1:bursts.get((int)(before%bursts.size()));
+    }
+    int tokenBudget(int count){return Math.min(JapaneseReply.LIMIT,Math.max(32,average()*2+16)*count);}
     String report(){
         String result="本人の発言  "+n+" 件\n会話ペア  "+corpus.pairs().size()+" 組"+(hits<0?"":"　直近の検索 "+hits+" 件");
         if(n==0)return result;
         result+="\n\n"+(manual.isEmpty()?progress:"口調マニュアル（"+samples+"件から作成）\n"+manual);
         return result+"\n\n履歴の集計\n"+StyleGuide.facts(this)
             +"\n質問 "+pct(question)+"%　絵文字 "+rate(emoji)+"%　笑い "+rate(laugh)+"%\n気遣い "+pct(care)+"%　提案 "+pct(plan)+"%　感謝 "+pct(thanks)+"%"
-            +"\n\n直近1,000通のうち相手の発言を集計。絵文字と笑い表現は5%以上の発言に現れるものだけを口調に反映します。AIとの会話は含みません。";
+            +"\n\n直近50通のうち相手の発言を集計。絵文字と笑い表現は5%以上の発言に現れるものだけを口調に反映します。AIとの会話は含みません。";
     }
     static Set<String> grams(String text){
         String t=Normalizer.normalize(text,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)

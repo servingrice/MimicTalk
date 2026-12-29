@@ -40,7 +40,7 @@ public final class ReplyAlarm extends BroadcastReceiver {
         }
         Rhythm rhythm(String key){
             Rhythm r=new Rhythm();
-            try(Cursor c=db.rawQuery("SELECT mine,stamp,seen_at,n FROM (SELECT rowid AS seq,mine,stamp,seen_at,length(body) AS n FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT 1000) ORDER BY seq",new String[]{key})){
+            try(Cursor c=db.rawQuery("SELECT mine,stamp,seen_at,n FROM (SELECT rowid AS seq,mine,stamp,seen_at,length(body) AS n FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq",new String[]{key})){
                 while(c.moveToNext())r.observe(c.getInt(0)==1,c.getLong(1),c.getLong(2),c.getInt(3));
             }
             return r;
@@ -52,7 +52,7 @@ public final class ReplyAlarm extends BroadcastReceiver {
         }
         Conversation flow(String key){
             Conversation f=new Conversation();
-            try(Cursor c=db.rawQuery("SELECT mine,body,stamp FROM (SELECT rowid AS seq,mine,body,stamp FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT 1000) ORDER BY seq",new String[]{key})){
+            try(Cursor c=db.rawQuery("SELECT mine,body,stamp FROM (SELECT rowid AS seq,mine,body,stamp FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq",new String[]{key})){
                 while(c.moveToNext())f.observe(c.getInt(0)==1,c.getString(1),c.getLong(2));
             }
             return f;

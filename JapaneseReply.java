@@ -105,7 +105,47 @@ final class JapaneseReply {
     // any unchanged turns that happen to follow it.
     static Result generate(Persona style,String input,ChatFormat format,boolean starter,
                            List<String[]> history,List<Retrieval.Pair> hits,Decoder decoder){
+        return generate(style,input,format,starter,history,hits,0,decoder);
+    }
+    static int length(String s){return s.codePointCount(0,s.length());}
+    static Result shape(Result r,int count,int target){
+        if(count==0||r.code<0||r.code==2)return r;
+        List<String> parts=new ArrayList<>();
+        int cap=Math.max(6,(target*3+1)/2);
+        for(String raw:r.text.split("(?:\\|\\||｜｜|\\r?\\n)+")){
+            String text=raw.trim();
+            if(text.isEmpty())continue;
+            if(length(text)>cap||count>1){
+                for(String sentence:text.split("(?<=[。!?！？])(?=[^。!?！？])")){
+                    if(!sentence.trim().isEmpty())parts.add(sentence.trim());
+                }
+            }else parts.add(text);
+        }
+        if(parts.isEmpty())return r;
+        if(parts.size()<count&&length(parts.get(0))>target){
+            String[] clauses=parts.get(0).split("(?<=、|けど|だよね|だよ|だね)(?=.{3})",2);
+            if(clauses.length==2&&length(clauses[0])>=3){
+                parts.set(0,clauses[0].replaceFirst("、$",""));
+                parts.add(1,clauses[1]);
+            }
+        }
+        boolean complete=parts.size()>count;
+        if(complete)parts=parts.subList(0,count);
+        return new Result(complete?0:r.code,String.join("||",parts),r.tokens);
+    }
+    static int distance(String text,int count,int target){
+        if(count==0)return 0;
+        String[] parts=text.split("\\|\\|");
+        int d=Math.abs(parts.length-count)*target;
+        for(String part:parts)d+=Math.abs(length(part)-target);
+        return d;
+    }
+    static Result generate(Persona style,String input,ChatFormat format,boolean starter,
+                           List<String[]> history,List<Retrieval.Pair> hits,int count,Decoder decoder){
         String head=style.prefix(format);
+        int target=style.average();
+        String size=count==0?"":"【返信形式】"+(count==1?"一言だけ。分割しない。":count+"通に分け、間を||で区切る。")
+            +"1通約"+target+"文字。本文のみ。\n";
         List<String> examples=new ArrayList<>();
         if(!starter)for(Retrieval.Pair ex:hits){
             if(examples.size()==Retrieval.TOP)break;
@@ -125,7 +165,7 @@ final class JapaneseReply {
         String current=input;
         Result first;
         while(true){
-            first=decoder.decode(head+String.join("",examples)+String.join("",past)+format.question(current));
+            first=decoder.decode(head+String.join("",examples)+String.join("",past)+format.question(size+current));
             if(first.code!=-1)break;
             if(!past.isEmpty())past.remove(0);
             else if(!examples.isEmpty())examples.remove(examples.size()-1);
@@ -134,23 +174,34 @@ final class JapaneseReply {
         }
         if(first.code==2||first.code<-1)return first;
 
+        first=shape(first,count,target);
         boolean good=valid(first,input);
         boolean question=Conversation.kind(input)==0;
-        boolean weak=good&&(repeats(first.text,last)||hello&&(!matchesTime(input,first.text)||first.text.length()>32)
+        boolean weak=good&&(count>0&&(first.text.split("\\|\\|").length!=count||distance(first.text,count,target)>target/2)
+            ||repeats(first.text,last)||hello&&(!matchesTime(input,first.text)||first.text.length()>32)
             ||first.text.length()>52||first.text.contains("**")||echo(input,first.text)
-            ||question&&(first.text.length()<6||Conversation.kind(first.text)==0));
+            ||question&&(first.text.length()<Math.min(6,target/2)||Conversation.kind(first.text)==0));
         if(good&&!weak)return first;
 
         // Retry without noisy evidence while retaining the same role and manual.
         String hint=starter?"新しい話題で自然な一言だけ。":"次の文に日本語で一言だけ答えて。挨拶や呼びかけは不要。\n";
         if(hello)hint="友人からの挨拶です。同じ時間帯の挨拶を自然に返してください。\n";
+        if(count>0)hint=size+(hello?hint:"短く自然な日本語で返す。\n");
         String start=hello?opening(input):"";
         Result second=greet(start,decoder.decode(head+format.question(hint+tail(input,400))+start));
         if(second.code==-1)second=decoder.decode(head+format.question(hint+tail(input,180)));
         if(second.code==2)return second;
-        if(valid(second,input)&&(!good||score(input,second.text,last)>score(input,first.text,last)))return second;
+        second=shape(second,count,target);
+        if(valid(second,input)&&(!good||score(input,second.text,last)-distance(second.text,count,target)>
+            score(input,first.text,last)-distance(first.text,count,target)))return second;
         if(good)return first;
         if(second.code<0)return second;
+        // A small model may echo the formatting instructions. Retry with just
+        // the original message before giving up, retaining the same persona.
+        if(count>0){
+            Result plain=shape(decoder.decode(head+format.question(tail(input,240))),count,target);
+            if(plain.code==2||valid(plain,input))return plain;
+        }
         return new Result(INVALID,"",0);
     }
     static boolean valid(Result r,String q){

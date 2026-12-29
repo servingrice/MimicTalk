@@ -29,7 +29,7 @@ final class ChatMemory {
         p.source=revision(room);
         String sql="SELECT mine,body,ts FROM (SELECT m.rowid AS seq,m.mine,m.body,COALESCE(t.original,m.stamp) AS ts "
             +"FROM msgs m LEFT JOIN line_clock t ON t.room=m.room AND t.mid=m.mid "
-            +"WHERE m.room=? ORDER BY m.rowid DESC LIMIT 1000) ORDER BY seq";
+            +"WHERE m.room=? ORDER BY m.rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq";
         try(Cursor c=db.rawQuery(sql,new String[]{room})){
             while(c.moveToNext()){
                 if(cancelled.getAsBoolean())return null;

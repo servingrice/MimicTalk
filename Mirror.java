@@ -29,7 +29,7 @@ final class Mirror {
         });
     }
     String signature(Persona p){
-        return ChatMemory.encoderKey(lab.embedding)+"guide5|"+lab.model+"|"+p.source+"|"+p.name;
+        return ChatMemory.encoderKey(lab.embedding)+"guide6|"+lab.model+"|"+p.source+"|"+p.name;
     }
     boolean ready(Persona p){
         return p!=null&&lab.engine!=0&&!lab.embedding.isEmpty()&&!p.manual.isEmpty()&&signature(p).equals(p.signature);
@@ -140,7 +140,9 @@ final class Mirror {
             Random random=new Random();
             int kind=Conversation.kind(input);
             silent=(kind==1||kind==2)&&random.nextDouble()<flow.stopChance(q,depth);
-            count=silent?0:flow.count(random);
+            long previous=android.database.DatabaseUtils.longForQuery(app.db,
+                "SELECT count(*) FROM ai_turns WHERE room=? AND kind=0 AND ok=1",new String[]{key});
+            count=silent?0:style.bubbles(previous);
         }
         int infer(){
             if(cancelled)return 2;
@@ -163,9 +165,9 @@ final class Mirror {
             }
             List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,input,lab);
             found=examples.size();
-            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,prompt->{
+            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,count,prompt->{
                 if(cancelled)return new JapaneseReply.Result(2,"",0);
-                return lab.decode(prompt,JapaneseReply.LIMIT,JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
+                return lab.decode(prompt,style.tokenBudget(count),JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
             });
             lab.text=best.text;lab.count=best.tokens;
             return cancelled?2:best.code;
