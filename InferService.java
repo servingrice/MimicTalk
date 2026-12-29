@@ -15,7 +15,7 @@ public class InferService extends Service {
     @Override public IBinder onBind(Intent i){return null;}
     Notification.Builder notice(String channel,String title,String body){
         Mirror.Job job=((Lab)getApplication()).job;
-        Intent target=job==null?new Intent(this,Main.class):new Intent(this,Talk.class).putExtra("mirror",job.key);
+        Intent target=job==null?new Intent(this,SettingsScreen.class):new Intent(this,Talk.class).putExtra("mirror",job.key);
         PendingIntent view=PendingIntent.getActivity(this,job==null?0:43,target
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this,channel).setContentTitle(title).setContentText(body)

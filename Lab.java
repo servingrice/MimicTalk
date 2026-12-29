@@ -42,6 +42,15 @@ public class Lab extends Application {
             library.put(x.getKey(),(String)x.getValue());
         InferService.channels(this);
     }
+    void restoreModel(){
+        if(engine==0 && state==IDLE && chat.isEmpty()){
+            String last=prefs.getString("last","");
+            if(library.containsKey(last)){
+                prefs.edit().remove("last").apply();
+                select(last);
+            }
+        }
+    }
     Mirror.Job job;
     void publish(){
         if(observer!=null)observer.run();

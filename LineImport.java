@@ -71,6 +71,7 @@ final class LineImport {
         host.weight(host.button(swapRow,"自分と相手を入れ替える",false,v->{
             int old=me.getSelectedItemPosition();me.setSelection(peer.getSelectedItemPosition());peer.setSelection(old);
         }));
+        RoomIcon icon=new RoomIcon(host,form,null);
         TextView details=host.label(form,"",14,host.ink);
         host.label(form,"選んだ2人の直近1,000通までを端末内に保存します。既読時刻と同じ分内の秒数は推定です。"+(names.size()>2?" グループでは他の人の発言を除くため、返信の対応は概算です。":""),13,host.muted);
         AlertDialog dlg=new AlertDialog.Builder(host).setTitle("LINE履歴からAIを作成").setView(scroll)
@@ -96,13 +97,14 @@ final class LineImport {
         me.setOnItemSelectedListener(listener);peer.setOnItemSelectedListener(listener);update.run();
         ok.setOnClickListener(v->{
             String self=names.get(me.getSelectedItemPosition()),other=names.get(peer.getSelectedItemPosition());
-            if(self.equals(other)||busy)return;
+            if(self.equals(other)||busy||!icon.ready())return;
             busy=true;dlg.dismiss();host.note("履歴を保存しています");
             app.mirror.worker.execute(()->{
                 try{
                     String key=save(app.db,file,self,other);
                     host.runOnUiThread(()->{
                         busy=false;if(!alive())return;
+                        icon.save(app,key);
                         if(key.equals(app.id))app.mirror.learn();
                         host.imported(key);
                     });

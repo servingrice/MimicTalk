@@ -49,10 +49,10 @@ final class Mirror {
         app.nm.cancel(43);app.nm.cancel(app.id,45);timer.version++;timer.tick();
     }
     boolean automatic(String key){return app.pref.getBoolean("starter-"+key,true);}
-    void toggle(){
-        String key=app.id;
+    void toggle(){toggle(app.id);}
+    void toggle(String key){
         app.pref.edit().putBoolean("starter-"+key,!automatic(key)).apply();
-        if(!automatic(key))cancelStarter(key);else prepare(key,profile);
+        if(!automatic(key))cancelStarter(key);else if(key.equals(app.id))prepare(key,profile);
         timer.tick();app.publish();
     }
     void cancelStarter(String key){

@@ -31,6 +31,8 @@ final class MessengerApp {
         pref=c.getSharedPreferences("peer",Context.MODE_PRIVATE);
         db=c.openOrCreateDatabase("talks.db",Context.MODE_PRIVATE,null);
         db.execSQL("CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, code TEXT, owner INTEGER, name TEXT, stamp INTEGER, unread INTEGER DEFAULT 0)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS room_icons (room TEXT PRIMARY KEY, image BLOB NOT NULL)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS remove_icon AFTER DELETE ON rooms BEGIN DELETE FROM room_icons WHERE room=OLD.id; END");
         db.execSQL("CREATE TABLE IF NOT EXISTS msgs (room TEXT, mid TEXT, mine INTEGER, body TEXT, stamp INTEGER, delivered INTEGER, PRIMARY KEY(room,mid,mine))");
         db.execSQL("CREATE INDEX IF NOT EXISTS byroom ON msgs(room,stamp)");mirror=new Mirror(this);delivery=new Delivery(this);
     }

@@ -25,12 +25,13 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 | v4.7 | LINE のテキスト履歴から読み取り専用の履歴とAIトークを作成 |
 | v4.8 | LINE の「トーク履歴を送信」から Android の共有先として直接受け付ける |
 | v4.9 | Mimic Talk へ改名。新規署名・別アプリIDで旧版と共存。AI会話の改善、時間帯別の集計、QR招待 |
+| v5.0 | トーク一覧から起動。会話・追加・設定のUIを刷新し、トーク検索、個別アイコン、一覧からのミミック発信切替に対応 |
 
 ## 機能ごとの変更箇所と守る動作
 
-### ホーム・端末内推論
+### 設定・端末内推論
 
-- Main.java、LabScreen.java、Lab.java、InferService.java、ChatFormat.java、probe.cpp、paging.h、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
+- Main.java、SettingsScreen.java、LabScreen.java、RoomIcon.java、Glyph.java、Lab.java、InferService.java、ChatFormat.java、probe.cpp、paging.h、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
 - AIの学習は双方合わせて直近50通からの口調抽出と検索。モデルの重みは更新しない。あだ名候補の5回判定だけは選択した2人の全履歴を使う。AddressTerms.java が呼び方を判定し、手動設定は voice_names に保持する。Persona.java と StyleGuide.java が統計と口調マニュアルを作り、Retrieval.java と ChatMemory.java が会話ペア、ベクトル検索とSQLite保存を担当する。Mirror.java は学習、AI履歴、生成を調整し、JapaneseReply.java が日本語を確認する。検索用の Qwen3-Embedding と生成用のモデルは別のコンテキストを使う。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
 
 ### 本人トーク・通信

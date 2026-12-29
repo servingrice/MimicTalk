@@ -15,8 +15,9 @@ import java.text.SimpleDateFormat;
 public class Talk extends LabScreen {
     MessengerApp a;
     LinearLayout root;
-    TextView who,detail,autoInfo;
-    Button link,send,setupAI;
+    TextView who,detail;
+    Button setupAI;
+    ImageButton send;
     EditText draft;
     ListView feed;
     boolean room,visible,ai,prepareStart;
@@ -48,8 +49,8 @@ public class Talk extends LabScreen {
     }
     public void onCreate(Bundle b){
         super.onCreate(b);lab=(Lab)getApplication();a=MessengerApp.get(this);importer=new LineImport(this);
-        root=col();root.setBackgroundColor(0xfff3f7f9);pad(root,13,7);setContentView(root);
-        getWindow().setStatusBarColor(0xfff3f7f9);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        root=col();background(root);
+        if(b==null){lab.restoreModel();notificationPermission(lab,false);}
         String key=b==null?getIntent().getStringExtra("open"):b.getString("room");
         String target=b==null?getIntent().getStringExtra("mirror"):b.getString("mirror");
         if(target!=null){list();showAI(target);}
@@ -59,52 +60,187 @@ public class Talk extends LabScreen {
         super.onNewIntent(i);
         if(i.hasExtra("mirror"))showAI(i.getStringExtra("mirror"));
         else if(i.hasExtra("open"))open(i.getStringExtra("open"));
+        else list();
     }
     protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);if(room)b.putString(ai?"mirror":"room",a.id);}
     public void onBackPressed(){if(room)list();else super.onBackPressed();}
     public void onStart(){super.onStart();a.mirror.timer.tick();visible=true;a.update=observer;refresh();if(!ai)a.delivery.all(()->{});}
     public void onStop(){visible=false;if(a.update==observer){a.update=null;a.visible=a.aiVisible="";}super.onStop();}
-    void list(){
-        stash();room=false;ai=false;a.visible=a.aiVisible="";root.removeAllViews();
-        LinearLayout head=row(root);
-        TextView h=label(head,"トーク",24,ink);strong(h);weight(h);
-        button(head,"ホーム",false,v->{
-            startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));finish();
-        });
-        ScrollView s=new ScrollView(this);root.addView(s,new LinearLayout.LayoutParams(-1,0,1));LinearLayout items=col();s.addView(items);
-        LinearLayout card=col();items.addView(card,-1,-2);pad(card,16,14);card.setBackground(bg(ink,18));
-        strong(label(card,"1 対 1  /  P2P・暗号化中継",14,0xff8ae5d2));
-        label(card,"同じWi-Fiでは直接接続、別のWi-Fiや携帯回線では暗号化中継を使えます。",14,white);
-        LinearLayout opts=row(card);
-        Button create=button(opts,"新規トーク",true,v->setup(true));weight(create);
-        Button join=button(opts,"招待から参加",false,v->setup(false));weight(join);
-        LinearLayout scan=row(card);
-        Button qr=button(scan,"QRコードを読み取って参加",false,v->startActivityForResult(new Intent(this,QrScan.class),SCAN));
-        weight(qr);qr.setTextColor(ink);qr.setBackground(bg(light,14));
-        LinearLayout lineCard=col();items.addView(lineCard,-1,-2);pad(lineCard,13,9);lineCard.setBackground(bg(pale,16));
-        LinearLayout importRow=row(lineCard);
-        Button load=button(importRow,"LINEのトーク履歴を読み込む",true,v->importer.choose());weight(load);load.setBackground(bg(purple,14));
-        label(lineCard,"LINEの「トーク履歴を送信」から Mimic Talk に直接共有できます。",13,purple);
-        label(items,"",5,ink);strong(label(items,"最近のトーク",15,muted));
-        try(Cursor q=a.db.rawQuery("SELECT id,name,owner,unread,(SELECT body FROM msgs WHERE room=rooms.id ORDER BY stamp DESC,rowid DESC LIMIT 1) FROM rooms ORDER BY stamp DESC",null)){
-            if(q.getCount()==0)label(items,"まだトークがありません。招待コードは相手1人だけに渡してください。",15,muted);
-            while(q.moveToNext()){
-                String key=q.getString(0);boolean local=key.startsWith("line-");boolean active=key.equals(a.id)&&a.wire!=null;
-                LinearLayout line=row(items);line.setBackground(bg(white,15));pad(line,12,9);
-                TextView av=label(line,q.getString(1).substring(0,q.getString(1).offsetByCodePoints(0,1)),18,teal);av.setGravity(Gravity.CENTER);av.setBackground(bg(light,24));av.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(44)));
-                LinearLayout body=col();line.addView(body);weight(body);pad(body,12,0);
-                TextView title=label(body,q.getString(1),17,ink);title.setSingleLine();strong(title);
-                TextView sub=label(body,local?"LINE履歴  ·  端末内AI":q.isNull(4)?(q.getInt(2)==1?"招待側":"参加側"):q.getString(4),13,muted);sub.setSingleLine();sub.setEllipsize(TextUtils.TruncateAt.END);
-                if(q.getInt(3)>0)strong(label(line,""+q.getInt(3)+" 件",14,teal));
-                else if(!local)label(line,active?(a.live()?"接続中":"待機中"):"開く",13,teal);
-                button(line,"AI",false,v->showAI(key)).setBackground(bg(pale,14));line.setOnClickListener(v->{if(local)showAI(key);else open(key);});label(items,"",2,ink);
-            }
-        }
-        label(items,"暗号化中継は相手が不在でも7日間保管。P2Pは次回の直接接続時に送信します。",13,muted);
+    LinearLayout headerAvatar;
+    ScrollView rooms;
+    TextView singleLineLabel(LinearLayout parent,String text,int size){
+        TextView v=label(parent,text,size,ink);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        v.setSingleLine();v.setEllipsize(TextUtils.TruncateAt.END);v.setIncludeFontPadding(false);
+        v.setGravity(Gravity.CENTER_VERTICAL);return v;
     }
+    void settings(){
+        startActivity(new Intent(this,SettingsScreen.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+    void addTalk(){
+        String[] items={"新規トークを作成","QRコードを読み取って参加","招待コードで参加","LINEのトーク履歴を読み込む"};
+        Glyph.Kind[] symbols={Glyph.Kind.NEW,Glyph.Kind.QR,Glyph.Kind.KEY,Glyph.Kind.CHAT};
+        int[] fills={0xffdfe5ff,0xffe8e4ff,0xffd9efff,0xffd5fae8};
+        int[] tones={0xff4354b6,0xff5a4cbc,0xff3379b3,0xff219b77};
+        Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout box=col();scroll.addView(box);pad(box,20,20);
+        strong(label(box,"トークを追加",19,ink));
+        box.addView(new View(this),-1,dp(10));
+        for(int i=0;i<items.length;i++){
+            final int index=i;
+            if(i>0)divider(box);
+            LinearLayout option=row(box);option.setMinimumHeight(dp(58));
+            glyph(option,symbols[i],20,34,tones[i]).setBackground(bg(fills[i],9));
+            TextView name=label(option,items[i],15,ink);strong(name);weight(name);pad(name,10,6);
+            glyph(option,Glyph.Kind.NEXT,16,18,0xffaab2bf);
+            option.setOnClickListener(v->{
+                dialog.dismiss();
+                switch(index){
+                    case 0:setup(true);break;
+                    case 1:startActivityForResult(new Intent(this,QrScan.class),SCAN);break;
+                    case 2:setup(false);break;
+                    case 3:importer.choose();break;
+                }
+            });
+        }
+        TextView close=label(box,"閉じる",15,muted);strong(close);close.setGravity(Gravity.CENTER);
+        close.setBackground(bg(SOFT,10));close.setMinHeight(dp(42));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(12);close.setLayoutParams(lp);
+        close.setOnClickListener(v->dialog.dismiss());
+        dialog.setContentView(scroll);dialog.setCanceledOnTouchOutside(true);
+        Window w=dialog.getWindow();w.setBackgroundDrawable(bg(white,20));w.setDimAmount(.54f);
+        dialog.show();w.setLayout(Math.min(dp(400),getResources().getDisplayMetrics().widthPixels-dp(48)),-2);
+    }
+    void list(){
+        int offset=rooms!=null?rooms.getScrollY():0;
+        stash();room=false;ai=false;a.visible=a.aiVisible="";root.removeAllViews();
+        headerAvatar=null;peerIcon=null;
+        tabs(root,false,this::settings);
+        TextView add=label(root,"＋ トークを追加",15,white);strong(add);
+        LinearLayout.LayoutParams button=new LinearLayout.LayoutParams(-1,-2);
+        button.setMargins(dp(16),dp(4),dp(16),0);add.setLayoutParams(button);add.setGravity(Gravity.CENTER);
+        add.setMinHeight(dp(48));add.setBackground(primary(12));shade(add,7,0xff4560df);add.setOnClickListener(v->addTalk());
+        rooms=new ScrollView(this);root.addView(rooms,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout items=col();rooms.addView(items);pad(items,16,24);items.setClipToPadding(false);
+        divider(root);
+        TextView tip=label(root,"トーク相手をタップすると会話を始められます",12,muted);
+        tip.setGravity(Gravity.CENTER);tip.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));pad(tip,8,12);
+        try(Cursor q=a.db.rawQuery("SELECT id,name,unread,image FROM rooms LEFT JOIN room_icons ON room=id ORDER BY stamp DESC",null)){
+            if(q.getCount()==0){
+                TextView blank=label(items,"「＋トークを追加」から始めましょう",14,muted);
+                blank.setGravity(Gravity.CENTER);pad(blank,10,48);
+            }
+            while(q.moveToNext())contact(items,q.getString(0),q.getString(1),q.getInt(2),q.getBlob(3));
+        }
+        ScrollView current=rooms;
+        if(offset>0)current.post(()->current.scrollTo(0,offset));
+    }
+    Bitmap peerIcon;
+    static Bitmap decodeIcon(byte[] bytes){
+        return bytes==null?null:BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+    }
+    void avatar(LinearLayout parent,String name,Bitmap image,int size,int font,boolean local){
+        if(image!=null){
+            RoomIcon.circle(this,parent,size).setImageBitmap(image);
+            return;
+        }
+        TextView initial=singleLineLabel(parent,name.isEmpty()?"?":Persona.clip(name,1),font);
+        initial.setGravity(Gravity.CENTER);initial.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));
+        initial.setTextColor(white);strong(initial);pad(initial,0,0);
+        initial.setBackground(local?gradient(0xffffcb82,0xffef5583,size/2):gradient(0xff8ad6fc,0xff7356ee,size/2));
+        initial.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+    void markedAvatar(LinearLayout parent,String name,Bitmap image,int size,String key){
+        FrameLayout frame=new FrameLayout(this);parent.addView(frame,dp(size),dp(size));
+        LinearLayout photo=new LinearLayout(this);frame.addView(photo,-1,-1);
+        avatar(photo,name,image,size,size==48?19:13,key.startsWith("line-"));
+        View dot=new View(this);
+        int d=dp(size==48?12:10);
+        GradientDrawable mark=bg(a.mirror.automatic(key)?GREEN:0xffaeb6c4,12);
+        mark.setStroke(dp(1),white);dot.setBackground(mark);
+        frame.addView(dot,new FrameLayout.LayoutParams(d,d,Gravity.BOTTOM|Gravity.END));
+    }
+    void showHeaderIcon(){
+        headerAvatar.removeAllViews();
+        markedAvatar(headerAvatar,a.peer,peerIcon,32,a.id);
+        headerAvatar.setTag(a.peer+a.mirror.automatic(a.id));
+    }
+    void reloadIcon(){
+        if(!room)return;
+        peerIcon=decodeIcon(RoomIcon.read(a,a.id));
+        if(headerAvatar!=null)showHeaderIcon();
+        if(feed!=null&&feed.getAdapter() instanceof BaseAdapter)
+            ((BaseAdapter)feed.getAdapter()).notifyDataSetChanged();
+    }
+    void contact(LinearLayout items,String key,String name,int unread,byte[] icon){
+        boolean local=key.startsWith("line-");
+        LinearLayout card=col();sectionCard(card);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        if(items.getChildCount()>0)lp.topMargin=dp(16);items.addView(card,lp);
+        LinearLayout human=row(card);human.setMinimumHeight(dp(80));pad(human,15,10);
+        markedAvatar(human,name,decodeIcon(icon),48,key);
+        TextView person=singleLineLabel(human,name,17);strong(person);weight(person);pad(person,10,0);
+        person.setHorizontallyScrolling(false);
+        person.setAutoSizeTextTypeUniformWithConfiguration(14,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        if(local){
+            LinearLayout tag=col();tag.setGravity(Gravity.END);human.addView(tag,-2,-2);
+            TextView source=singleLineLabel(tag,"LINE履歴から作成",11);
+            source.setMaxWidth(dp(112));source.setTextColor(0xff216d5a);source.setBackground(border(0xffe5fbf2,13,0xffb5e8d4));pad(source,8,3);
+            tag.addView(new View(this),1,dp(4));
+            TextView unavailable=singleLineLabel(tag,"トーク不可",11);unavailable.setTextColor(muted);
+            unavailable.setBackground(outline(0xfff6f6f9,13));pad(unavailable,8,3);
+            human.setContentDescription(name+"のLINE履歴を表示、本人への送信不可");
+            human.setOnClickListener(v->{
+                Runnable read=()->{a.select(key);if(key.equals(a.id))conversation(false);};
+                if(a.wire!=null&&!key.equals(a.id))new AlertDialog.Builder(this).setMessage("現在の接続を終了して履歴を開きますか？")
+                    .setPositiveButton("開く",(d,i)->read.run()).setNegativeButton("戻る",null).show();
+                else read.run();
+            });
+        }else{
+            if(unread>0){
+                TextView badge=label(human,unread>99?"99+":""+unread,12,white);
+                badge.setBackground(bg(0xff006bac,18));pad(badge,9,3);
+            }
+            LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);
+            human.addView(details,-2,dp(48));
+            TextView info=label(details,"詳細",13,muted);pad(info,6,0);
+            glyph(details,Glyph.Kind.NEXT,15,16,0xff9aa2ad);
+            details.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(name)
+                .setMessage("本人とのトーク\n"+(key.equals(a.id)&&a.live()?"接続中":"未接続")+"　未読 "+unread+"件")
+                .setPositiveButton("トークを開く",(d,i)->open(key))
+                .setNeutralButton("アイコンを設定",(d,i)->RoomIcon.edit(this,a,key))
+                .setNegativeButton("閉じる",null).show());
+            human.setOnClickListener(v->open(key));
+        }
+        divider(card);
+        LinearLayout lower=row(card);pad(lower,15,7);lower.setMinimumHeight(dp(72));
+        lower.setBackgroundColor(local?MINT:SKY);
+        LinearLayout description=col();lower.addView(description);weight(description);
+        TextView mimic=singleLineLabel(description,name+"のミミック",15);strong(mimic);pad(mimic,0,2);
+        mimic.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        LinearLayout status=row(description);
+        glyph(status,Glyph.Kind.SPARK,14,14,local?0xff5bbf9d:0xff77a4dc);
+        String state=lab.state==Lab.LOADING?"ローカルAI準備中":lab.engine==0?"モデル未選択":
+            lab.embedding.isEmpty()?"検索モデル未選択":"ローカルAI稼働中";
+        TextView hint=singleLineLabel(status,state,11);hint.setTextColor(muted);pad(hint,4,2);
+        lower.setOnClickListener(v->showAI(key));
+        LinearLayout control=col();control.setGravity(Gravity.END);lower.addView(control,-2,-2);
+        TextView title=singleLineLabel(control,"ミミック発信",11);title.setTextColor(muted);pad(title,0,0);
+        CompoundButton toggle=slider(local);toggle.setContentDescription(name+"のミミック発信");
+        toggle.setChecked(a.mirror.automatic(key));
+        control.addView(toggle,dp(44),dp(36));
+        toggle.setOnClickListener(v->a.mirror.toggle(key));
+        control.setOnClickListener(v->toggle.performClick());
+    }
+
     void setup(boolean host){setup(host,null);}
     void setup(boolean host,String scanned){
-        LinearLayout form=col();pad(form,21,12);label(form,"自分の表示名",14,muted);
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout form=col();scroll.addView(form);pad(form,21,12);
+        RoomIcon icon=new RoomIcon(this,form,null);
+        label(form,"この端末の一覧と会話に表示する画像（任意）",12,muted);
+        label(form,"自分の表示名",14,muted);
         EditText nick=field(form,"表示名",a.name(),24);nick.setSingleLine();
         if(scanned!=null){
             String destination=scanned.startsWith("LAB42-")?"自動検索（LAB42）":scanned.split("#")[0];
@@ -115,16 +251,17 @@ public class Talk extends LabScreen {
         if(scanned!=null)spec.setVisibility(View.GONE);
         spec.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);spec.setMaxLines(3);spec.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         label(form,host?"同じWi-FiはURL、別回線は --auto で表示される LAB42- から始まる文字列。自動検索にntfy.shを使います。":"信頼できる相手の招待だけを使用してください。LAB42はntfy.shで中継先を検索します。直接接続では相手とIPアドレスを交換します。",13,muted);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(host?"トークを作成":"トークに参加").setView(form)
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(host?"トークを作成":"トークに参加").setView(scroll)
             .setNegativeButton("戻る",null).setPositiveButton(host?"作成":"参加",null).create();
         dialog.show();dialog.getButton(-1).setOnClickListener(v->{
+            if(!icon.ready())return;
             String name=nick.getText().toString().trim();
             if(name.isEmpty()){nick.setError("表示名を入力");return;}
             try{
                 String input=scanned!=null?scanned:spec.getText().toString().trim();
                 String code=host?Wire.invite(input):Wire.verify(input);
                 boolean relay=code.startsWith("LAB42-")||code.substring(code.indexOf('#')+1).length()==65;
-                String key=a.add(code,host);
+                String key=a.add(code,host);icon.save(a,key);
                 a.pref.edit().putString("nick",name).putString("base",relay?"":code.split("#")[0]).apply();
                 dialog.dismiss();open(key,host);
             }catch(Exception e){if(scanned!=null){note("招待を確認できませんでした");return;}spec.setError(host?"URLまたはLAB42から始まるサーバー設定を確認してください":"招待コードを確認してください");}
@@ -184,10 +321,12 @@ public class Talk extends LabScreen {
         ArrayList<String> choices=new ArrayList<>();
         if(a.owner)choices.add("QRコードで招待");
         if(a.isRelay())choices.add("中継先の自動検索");
+        choices.add("アイコンを設定");
         choices.add("この端末からトークを削除");
         String[] options=choices.toArray(new String[0]);
         new AlertDialog.Builder(this).setTitle(a.peer).setItems(options,(d,i)->{
             if(options[i].equals("中継先の自動検索")){migrate();return;}
+            if(options[i].equals("アイコンを設定")){RoomIcon.edit(this,a,a.id);return;}
             if(a.owner&&i==0){showInvite();return;}
             new AlertDialog.Builder(this).setTitle("このトークを削除しますか？").setMessage(a.imported()?"取り込んだ履歴・学習内容・AIの会話と予約を削除します。元のファイルは残ります。":"この端末の履歴・送信待ち・招待が消えます。中継に預けたメッセージは削除後も届く場合があります。")
                 .setPositiveButton("削除",(b,k)->{if(running()){note("返信処理の終了後に削除できます");return;}
@@ -269,48 +408,64 @@ public class Talk extends LabScreen {
             dialog.dismiss();note("呼び方を保存しました");
         });
     }
+    void options(){
+        ArrayList<String> actions=new ArrayList<>();
+        if(ai){actions.add("学習内容");actions.add(a.imported()?"LINE履歴を見る":"本人とトーク");actions.add("AI履歴を消去");}
+        else{
+            actions.add("ミミックを開く");
+            if(!a.imported())actions.add(a.wire==null?"再接続":"切断");
+        }
+        if(a.owner&&!a.imported())actions.add("QRコードで招待");
+        actions.add("トーク設定");
+        new AlertDialog.Builder(this).setTitle(a.peer).setMessage(null)
+            .setItems(actions.toArray(new String[0]),(d,i)->{
+                switch(actions.get(i)){
+                    case "学習内容":if(a.mirror.profile!=null)showStyle(a.mirror.profile);else note("履歴を確認中です");break;
+                    case "本人とトーク":open(a.id);break;
+                    case "LINE履歴を見る":conversation(false);break;
+                    case "ミミックを開く":conversation(true);break;
+                    case "再接続":a.open(true);break;
+                    case "切断":a.pause();break;
+                    case "QRコードで招待":showInvite();break;
+                    case "トーク設定":menu();break;
+                    case "AI履歴を消去":
+                        new AlertDialog.Builder(this).setMessage("この相手とのAI履歴だけを削除しますか？ 本人のトークと学習内容は残ります。")
+                            .setPositiveButton("削除",(x,k)->{if(running()){note("返信処理の終了後に削除できます");return;}
+                                a.mirror.erase();draft.setText("");revision=-1;refresh();}).setNegativeButton("戻る",null).show();
+                        break;
+                }
+            }).show();
+    }
     void conversation(boolean simulate){
         stash();ai=simulate;prepareStart=ai;draftKey=a.id+ai;a.visible=a.aiVisible="";
         room=true;root.removeAllViews();revision=-1;
-        LinearLayout top=row(root);button(top,"戻る",false,v->list());
-        who=label(top,a.peer,18,ink);strong(who);pad(who,7,0);weight(who);who.setSingleLine();
-        button(top,ai?"AI履歴を消去":"設定",false,v->{
-            if(!ai){menu();return;}
-            new AlertDialog.Builder(this).setMessage("この相手とのAI履歴だけを削除しますか？ 本人のトークと学習内容は残ります。")
-              .setPositiveButton("削除",(d,i)->{if(running()){note("返信処理の終了後に削除できます");return;}a.mirror.erase();draft.setText("");revision=-1;refresh();}).setNegativeButton("戻る",null).show();
-        });
-        LinearLayout tabs=row(root);
-        Button real=button(tabs,a.imported()?"LINE履歴":"本人",!ai,v->{if(ai)conversation(false);});weight(real);
-        Button bot=button(tabs,"AI  ·  端末内",ai,v->{if(!ai)conversation(true);});weight(bot);
-        bot.setBackground(bg(ai?purple:pale,14));bot.setTextColor(ai?white:purple);
-        LinearLayout bar=row(root);bar.setBackground(bg(ink,16));pad(bar,9,4);
-        detail=label(bar,"",13,0xff93e8d7);weight(detail);
+        peerIcon=decodeIcon(RoomIcon.read(a,a.id));
+        LinearLayout top=row(root);top.setBackgroundColor(white);top.setMinimumHeight(dp(62));
+        shade(top,4,0xff586171);pad(top,4,0);
+        iconAction(glyph(top,Glyph.Kind.BACK,21,44,muted),"一覧に戻る",v->list());
+        headerAvatar=new LinearLayout(this);top.addView(headerAvatar);showHeaderIcon();
+        headerAvatar.setOnClickListener(v->options());
+        who=singleLineLabel(top,"",17);strong(who);weight(who);pad(who,8,0);
+        who.setEllipsize(TextUtils.TruncateAt.MIDDLE);who.setOnClickListener(v->options());
+        iconAction(glyph(top,Glyph.Kind.MORE,21,48,muted),"トークメニュー",v->options());
+        detail=label(root,"",12,muted);pad(detail,12,7);detail.setVisibility(View.GONE);
+        LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
+        chip.gravity=Gravity.CENTER_HORIZONTAL;chip.setMargins(dp(16),dp(15),dp(16),dp(4));detail.setLayoutParams(chip);
+        detail.setBackground(bg(0xffebf2fb,22));detail.setGravity(Gravity.CENTER);
+        detail.setCompoundDrawablesWithIntrinsicBounds(new Glyph(ai?Glyph.Kind.SPARK:Glyph.Kind.PEOPLE,muted,dp(16)),null,null,null);
+        detail.setCompoundDrawablePadding(dp(6));
+        detail.setOnClickListener(v->options());
         if(ai){
-            bar.setBackground(bg(0xff31234e,16));detail.setTextColor(white);
-            link=button(bar,"学習内容",false,v->{
-                Persona p=a.mirror.profile;
-                if(p!=null)showStyle(p);
-            });
-            link.setBackground(bg(pale,12));link.setTextColor(purple);
-            autoInfo=label(root,"",13,purple);
             setupAI=button(row(root),"",false,v->{
                 if(lab.state!=Lab.IDLE)return;
-                if(lab.engine==0||lab.embedding.isEmpty())startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                if(lab.engine==0||lab.embedding.isEmpty())settings();
                 else if(a.mirror.profile!=null){a.mirror.profile.failure="";refreshAI();}
             });
-            weight(setupAI);
-        }else{
-        if(a.imported()){
-            link=button(bar,"AIへ",true,v->conversation(true));
-        }else{
-        link=button(bar,"",false,v->{if(a.wire!=null)a.pause();else a.open(true);});
-        if(a.owner){
-            LinearLayout r=row(root);TextView tip=label(r,"招待は1人だけに共有",12,muted);weight(tip);
-            button(r,"QRで招待",false,v->showInvite());
+            setupAI.setTypeface(Typeface.DEFAULT);setupAI.setTextSize(13);weight(setupAI);
         }
-        }
-        }
-        feed=new ListView(this);feed.setDivider(null);feed.setSelector(android.R.color.transparent);feed.setStackFromBottom(true);
+        feed=new ListView(this);feed.setDivider(null);feed.setSelector(android.R.color.transparent);
+        feed.setPadding(0,dp(8),0,dp(6));feed.setClipToPadding(false);
+
         if(!ai)feed.setOnScrollListener(new AbsListView.OnScrollListener(){
             public void onScroll(AbsListView v,int first,int count,int total){queueCheck();}
             public void onScrollStateChanged(AbsListView v,int state){queueCheck();}
@@ -319,36 +474,45 @@ public class Talk extends LabScreen {
         root.addView(feed,new LinearLayout.LayoutParams(-1,0,1));
         if(!ai&&a.imported()){
             draft=null;draftKey=null;send=null;
-            label(root,"読み取り専用  ·  LINEへの送信はできません",13,purple);
+            divider(root);
+            TextView readOnly=label(root,"読み取り専用  ·  LINEへの送信はできません",12,muted);
+            readOnly.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));readOnly.setGravity(Gravity.CENTER);pad(readOnly,12,14);
             refresh();return;
         }
-        LinearLayout compose=row(root);draft=field(compose,ai?"AIへのメッセージ":"本人へのメッセージ",drafts.getOrDefault(draftKey,""),ai?400:2000);draft.setMaxLines(4);draft.setBackground(bg(white,16));weight(draft);
-        if(ai){
-            send=button(compose,"AIに送信",true,v->{
-                String q=draft.getText().toString().trim();
-                if(!q.isEmpty()&&canSend(a.mirror.profile)){
-                    draft.setText("");a.mirror.send(q);
-                }
-            });
-            send.setBackground(bg(purple,14));refresh();return;
-        }
-        send=button(compose,"本人に送信",true,v->{
+        LinearLayout dock=dock(root);
+        LinearLayout compose=row(dock);panel(compose,white,24,5);compose.setMinimumHeight(dp(44));
+        draft=field(compose,ai?"ミミックにメッセージ":"メッセージを入力",drafts.getOrDefault(draftKey,""),ai?400:2000);
+        draft.setTypeface(Typeface.DEFAULT);draft.setTextSize(14);draft.setMaxLines(4);draft.setBackground(null);draft.setTextColor(ink);
+        draft.setHintTextColor(0xff9099a9);pad(draft,13,8);weight(draft);
+        send=new ImageButton(this);
+        send.setImageDrawable(new Glyph(Glyph.Kind.SEND,white,dp(16)));
+        send.setScaleType(ImageView.ScaleType.CENTER);
+        send.setBackground(new InsetDrawable(primary(16),dp(8)));
+        send.setPadding(0,0,0,0);send.setContentDescription(ai?"ミミックに送信":"本人に送信");
+        compose.addView(send,dp(44),dp(44));
+        send.setOnClickListener(v->{
             String m=draft.getText().toString().trim();
-            if(!m.isEmpty()){if(a.send(m))draft.setText("");else note("送信できません。接続を確認してください");}
+            if(m.isEmpty())return;
+            if(ai){
+                if(canSend(a.mirror.profile)){draft.setText("");a.mirror.send(m);}
+            }else if(a.send(m))draft.setText("");else note("送信できません。接続を確認してください");
         });
         refresh();
     }
+
     void refresh(){
         if(!room){if(visible)list();return;}
+        who.setText(a.peer+(ai?"のミミック":a.imported()?"のLINE履歴":"とトーク"));
+        if(!(a.peer+a.mirror.automatic(a.id)).equals(headerAvatar.getTag()))showHeaderIcon();
         if(ai){if(visible){a.aiVisible=a.id;a.nm.cancel(a.id,45);}refreshAI();return;}
         if(visible){
             a.visible=a.id;
             a.db.execSQL("UPDATE rooms SET unread=0 WHERE id=?",new Object[]{a.id});a.nm.cancel(52);a.nm.cancel(a.id,52);
         }
         if(a.imported()){
-            who.setText(a.peer);detail.setText("LINEのトーク履歴  ·  端末内");
+            detail.setVisibility(View.GONE);
         }else{
-        who.setText(a.peer);detail.setText(a.status);link.setText(a.wire==null?"再接続":"切断");
+        detail.setText(a.status);detail.setVisibility(a.live()?View.GONE:View.VISIBLE);
         send.setEnabled(!a.id.isEmpty());
         }
         if(revision==a.rev)return;
@@ -365,7 +529,6 @@ public class Talk extends LabScreen {
     }
     void refreshAI(){
         Persona p=a.mirror.profile;
-        autoInfo.setText((a.imported()?"LINE履歴  ·  端末内のみ  ·  AI発信 ":"本人には送信されません  ·  AI発信 ")+(a.mirror.automatic(a.id)?"ON":"OFF"));
         boolean ready=a.mirror.ready(p);
         if(visible&&!ready&&p!=null&&p.n>0&&p.failure.isEmpty()&&lab.engine!=0&&!lab.embedding.isEmpty()&&lab.state==Lab.IDLE){
             String key=a.id;
@@ -376,13 +539,13 @@ public class Talk extends LabScreen {
             String key=a.id;
             root.post(()->{if(visible&&room&&ai&&key.equals(a.id)&&lab.state==Lab.IDLE)a.mirror.prepare(key,p);});
         }
-        who.setText(a.peer+" · AI");
         String info=p==null?"履歴を確認中…":p.n==0?"本人の発言を待っています":ready?p.n+" 件を学習済み"
             :!p.failure.isEmpty()?p.failure:!p.progress.isEmpty()?p.progress:"学習の準備中";
         detail.setText(info+"\n"+(lab.engine==0?"生成用GGUFを選択":lab.embedding.isEmpty()?"Qwen3-Embedding が必要です":lab.title));
+        detail.setVisibility(ready?View.GONE:View.VISIBLE);
         boolean retry=p!=null&&!p.failure.isEmpty();
         setupAI.setVisibility(!ready&&(lab.engine==0||lab.embedding.isEmpty()||retry)&&lab.state==Lab.IDLE?View.VISIBLE:View.GONE);
-        setupAI.setText(lab.engine==0?"ホームで生成用モデルを選択":lab.embedding.isEmpty()?"ホームで検索用モデルを選択":"学習を再試行");
+        setupAI.setText(lab.engine==0?"「設定」で生成用モデルを選択":lab.embedding.isEmpty()?"「設定」で検索用モデルを選択":"学習を再試行");
         boolean enabled=canSend(p);
         send.setEnabled(enabled);send.setAlpha(enabled?1f:.4f);
         if(revision==a.mirror.timer.version)return;
@@ -413,14 +576,24 @@ public class Talk extends LabScreen {
             public long getItemId(int p){return p;}
             public View getView(int p,View recycled,ViewGroup parent){
                 String[] m=data.get(p);boolean me=m[0].equals("1");
-                LinearLayout block=col();block.setGravity(me?Gravity.END:Gravity.START);
-                block.setPadding(dp(me?46:3),dp(6),dp(me?3:46),0);
-                TextView text=label(block,m[1],16,me?white:ink);
-                text.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));text.setBackground(bg(simulated?(me?purple:pale):(me?teal:white),17));text.setTextIsSelectable(true);pad(text,14,10);
-                TextView caption=label(block,m[2]+(!simulated&&!a.imported()&&me?(m[3].equals("5")?"  ·  既読":m[3].equals("1")?"  ·  配信済み":m[3].equals("2")?"  ·  送信待ち":m[3].equals("3")?"  ·  サーバー保管中":m[3].equals("4")?"  ·  配信確認期限切れ":"  ·  配信未確認"):""),11,muted);if(!simulated&&me&&"5".equals(m[3]))caption.setTextColor(teal);caption.setGravity(me?Gravity.END:Gravity.START);return block;
+                LinearLayout line=new LinearLayout(Talk.this);
+                line.setGravity(Gravity.TOP);
+                line.setPadding(dp(me?54:12),dp(6),dp(me?16:24),0);line.setClipToPadding(false);
+                if(!me)avatar(line,a.peer,peerIcon,30,13,a.imported());
+                LinearLayout block=col();block.setGravity(me?Gravity.END:Gravity.START);block.setClipChildren(false);line.setClipChildren(false);
+                LinearLayout.LayoutParams content=new LinearLayout.LayoutParams(0,-2,1);
+                if(!me)content.leftMargin=dp(8);
+                line.addView(block,content);
+                TextView text=label(block,m[1],14,me?white:ink);text.setIncludeFontPadding(false);
+                text.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));text.setBackground(me?primary(12):outline(white,12));
+                shade(text,3,0xff62697d);text.setTextIsSelectable(true);pad(text,16,10);
+                TextView caption=label(block,m[2]+(!simulated&&!a.imported()&&me?(m[3].equals("5")?"  ·  既読":m[3].equals("1")?"  ·  配信済み":m[3].equals("2")?"  ·  送信待ち":m[3].equals("3")?"  ·  サーバー保管中":m[3].equals("4")?"  ·  配信確認期限切れ":"  ·  配信未確認"):""),10,0xff778398);caption.setGravity(me?Gravity.END:Gravity.START);
+                // Read receipts depend on the visible message body, not its avatar.
+                line.setTag(text);
+                return line;
             }
         });
-        if(keep)feed.setSelectionFromTop(first,offset);else feed.setSelection(data.size()-1);
+        if(keep)feed.setSelectionFromTop(first,offset);else if(!data.isEmpty())feed.setSelection(data.size()-1);
         if(!ai)queueCheck();
     }
     boolean resumed;
@@ -446,7 +619,7 @@ public class Talk extends LabScreen {
             if(pos>=feed.getCount())break;
             String[] m=(String[])feed.getItemAtPosition(pos);
             if(!"0".equals(m[0])||!"6".equals(m[3]))continue;
-            View body=((ViewGroup)row).getChildAt(0);
+            View body=(View)row.getTag();
             if(body.getGlobalVisibleRect(bounds)&&bounds.height()>=Math.min(body.getHeight(),feed.getHeight())/2){
                 ids.add(m[4]);m[3]="7";
             }
