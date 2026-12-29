@@ -16,10 +16,15 @@ final class Retrieval {
         final boolean mine;
         final StringBuilder text=new StringBuilder();
         long last;
+        final List<Long> gaps=new ArrayList<>();
         int count;
         Turn(boolean mine){this.mine=mine;}
         void add(String body,long time){
-            if(count++>0)text.append("||");
+            if(count++>0){
+                text.append("||");
+                // Minute-only exports give either 0 or 60s, not measured typing time.
+                if(time>last&&(time%60000!=0||last%60000!=0))gaps.add(time-last);
+            }
             text.append(body);last=time;
         }
     }

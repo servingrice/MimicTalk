@@ -77,7 +77,7 @@ public final class ReplyAlarm extends BroadcastReceiver {
                         db.execSQL("UPDATE ai_turns SET ok=3,reply=?,opened=?,due=? WHERE seq=? AND ok=2",new Object[]{parts.get(0),times[0],times[1],job.seq});
                         long when=times[1];
                         for(int i=1;i<parts.size();i++){
-                            when+=Conversation.bubbleDelay(parts.get(i));
+                            when+=job.style.bubbleDelay(parts.get(i));
                             extra(job.key,parts.get(i),when,2);
                         }
                     }

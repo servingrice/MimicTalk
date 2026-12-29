@@ -72,7 +72,7 @@ final class JapaneseReply {
         if(Conversation.kind(q)==0&&!GREETING.matcher(q).find()&&GREETING.matcher(answer).find())return false;
         String a=normalized(answer);
         String input=normalized(q);
-        if(input.length()>=3&&a.equals(input)&&Conversation.kind(q)==0)return false;
+        if(input.length()>=3&&a.equals(input)&&!HELLO.matcher(q.trim()).matches())return false;
         if(input.length()>=7&&a.contains(input)&&a.length()>=input.length()*1.5)return false;
         return !answer.matches("(?s).*[、,:：・（「]$");
     }
@@ -108,6 +108,21 @@ final class JapaneseReply {
         return generate(style,input,format,starter,history,hits,0,decoder);
     }
     static int length(String s){return s.codePointCount(0,s.length());}
+    // Remove only a standalone copy at the start, before selecting bubbles.
+    // Never turn a truncated answer into a completed one or relax validation.
+    static Result withoutQuote(Result r,String input){
+        String key=normalized(input);
+        if(r.code<0||r.code==2||key.length()<4||!normalized(r.text).startsWith(key))return r;
+        String text=r.text;
+        for(int i=0;i<text.length();i++){
+            if("。！？!?」』\n|｜".indexOf(text.charAt(i))<0)continue;
+            if(!normalized(text.substring(0,i)).equals(key))continue;
+            String tail=text.substring(i).replaceFirst("^[。！？!?」』\\s|｜]+","").trim();
+            if(tail.matches("^(って|という|と言|と聞|ですか|だと).*"))return r;
+            if(!tail.isEmpty()&&usable(input,tail)&&!echo(input,tail))return new Result(r.code,tail,r.tokens);
+        }
+        return r;
+    }
     static Result shape(Result r,int count,int target){
         if(count==0||r.code<0||r.code==2)return r;
         List<String> parts=new ArrayList<>();
@@ -174,7 +189,7 @@ final class JapaneseReply {
         }
         if(first.code==2||first.code<-1)return first;
 
-        first=shape(first,count,target);
+        first=shape(withoutQuote(first,input),count,target);
         boolean good=valid(first,input);
         boolean question=Conversation.kind(input)==0;
         boolean weak=good&&(count>0&&(first.text.split("\\|\\|").length!=count||distance(first.text,count,target)>target/2)
@@ -186,12 +201,17 @@ final class JapaneseReply {
         // Retry without noisy evidence while retaining the same role and manual.
         String hint=starter?"新しい話題で自然な一言だけ。":"次の文に日本語で一言だけ答えて。挨拶や呼びかけは不要。\n";
         if(hello)hint="友人からの挨拶です。同じ時間帯の挨拶を自然に返してください。\n";
-        if(count>0)hint=size+(hello?hint:"短く自然な日本語で返す。\n");
+        if(count>0)hint=size+(hello?hint:echo(input,first.text)?"元の発言を引用せず相手に返事をする。\n":"短く自然な日本語で返す。\n");
         String start=hello?opening(input):"";
+        if(!hello&&echo(input,first.text)){
+            // Repeating a whole statement is not a response. Ask for a reaction
+            // without reproducing the data or inventing a commitment.
+            hint="友人からのメッセージに、受け取った側として短く反応して。元の文や数字は復唱しない。\n友人：";
+        }
         Result second=greet(start,decoder.decode(head+format.question(hint+tail(input,400))+start));
         if(second.code==-1)second=decoder.decode(head+format.question(hint+tail(input,180)));
         if(second.code==2)return second;
-        second=shape(second,count,target);
+        second=shape(withoutQuote(second,input),count,target);
         if(valid(second,input)&&(!good||score(input,second.text,last)-distance(second.text,count,target)>
             score(input,first.text,last)-distance(first.text,count,target)))return second;
         if(good)return first;
@@ -199,7 +219,11 @@ final class JapaneseReply {
         // A small model may echo the formatting instructions. Retry with just
         // the original message before giving up, retaining the same persona.
         if(count>0){
-            Result plain=shape(decoder.decode(head+format.question(tail(input,240))),count,target);
+            boolean copied=echo(input,first.text)||echo(input,second.text);
+            String request=copied?"次は友達から届いた文です。繰り返さず、受け取った側の返事だけを一言書いて。\n「"+tail(input,240)+"」":tail(input,240);
+            if(copied&&Conversation.kind(input)!=0)
+                request="「"+tail(input,240)+"」に対する短い相づちを一つ。返事だけ。予定を勝手に決めない。";
+            Result plain=shape(withoutQuote(decoder.decode(head+format.question(request)),input),count,target);
             if(plain.code==2||valid(plain,input))return plain;
         }
         return new Result(INVALID,"",0);

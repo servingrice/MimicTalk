@@ -106,8 +106,9 @@ final class Persona {
         return tenths%10==0?Integer.toString(tenths/10):tenths/10+"."+tenths%10;
     }
     int average(){return n==0?16:Math.max(1,Math.round((float)chars/n));}
-    // Distribute multi-bubble turns across replies, including short sessions.
-    int bubbles(long previous){
+    // Prefer actual responses to similar prompts. With sparse evidence, use
+    // the observed burst rate and how often a second bubble actually arrived.
+    int bubbles(String input,List<Retrieval.Pair> hits,int replies,int delivered){
         int total=0;
         List<Integer> bursts=new ArrayList<>();
         for(Retrieval.Turn t:corpus.turns)if(!t.mine){
@@ -115,9 +116,31 @@ final class Persona {
             if(t.count>1)bursts.add(Math.min(3,t.count));
         }
         if(bursts.isEmpty())return 1;
-        long before=(previous*bursts.size()+total/2)/total;
-        long after=((previous+1)*bursts.size()+total/2)/total;
-        return before==after?1:bursts.get((int)(before%bursts.size()));
+        if(!hits.isEmpty()){
+            int multi=0,three=0;
+            for(Retrieval.Pair pair:hits){
+                int n=pair.reply.split("\\|\\|").length;
+                if(n>=2)multi++;
+                if(n>=3)three++;
+            }
+            if(multi*2!=hits.size())return multi*2<hits.size()?1:three*2>hits.size()?3:2;
+        }
+        double rate=(double)bursts.size()/total;
+        int same=0,split=0;
+        for(Retrieval.Pair pair:corpus.pairs())if(Conversation.kind(pair.trigger)==Conversation.kind(input)){
+            same++;if(pair.reply.contains("||"))split++;
+        }
+        double likelihood=(split+4*rate)/(same+4);
+        double due=(replies+1)*rate-delivered;
+        if(rate<1&&due+Math.max(0,likelihood-rate)<1)return 1;
+        return bursts.get(delivered%bursts.size());
+    }
+    long bubbleDelay(String text){
+        List<Long> gaps=new ArrayList<>();
+        for(Retrieval.Turn t:corpus.turns)if(!t.mine)gaps.addAll(t.gaps);
+        if(gaps.isEmpty())return Conversation.bubbleDelay(text);
+        Collections.sort(gaps);
+        return Math.max(500L,Math.min(60000L,(gaps.get((gaps.size()-1)/2)+gaps.get(gaps.size()/2))/2));
     }
     int tokenBudget(int count){return Math.min(JapaneseReply.LIMIT,Math.max(32,average()*2+16)*count);}
     String report(){

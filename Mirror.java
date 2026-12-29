@@ -101,7 +101,7 @@ final class Mirror {
         void progress(String message){
             lab.main.post(()->{if(!outdated()&&lab.job==this){style.progress=message;app.publish();}});
         }
-        final int count;
+        int count;
         volatile boolean cancelled;
         void cancel(){cancelled=true;if(lab.state==Lab.RUNNING)lab.stopRun(lab.engine);}
         Job(String key,Persona p,long when){
@@ -140,9 +140,19 @@ final class Mirror {
             Random random=new Random();
             int kind=Conversation.kind(input);
             silent=(kind==1||kind==2)&&random.nextDouble()<flow.stopChance(q,depth);
-            long previous=android.database.DatabaseUtils.longForQuery(app.db,
-                "SELECT count(*) FROM ai_turns WHERE room=? AND kind=0 AND ok=1",new String[]{key});
-            count=silent?0:style.bubbles(previous);
+        }
+        int nextCount(List<Retrieval.Pair> examples){
+            int replies=0,bursts=0;
+            boolean extra=false;
+            try(Cursor c=app.db.rawQuery("SELECT kind FROM ai_turns WHERE room=? AND ok=1 ORDER BY seq DESC LIMIT 150",new String[]{key})){
+                while(c.moveToNext()&&replies<Persona.WINDOW){
+                    int kind=c.getInt(0);
+                    if(kind==2){extra=true;continue;}
+                    if(kind==0){replies++;if(extra)bursts++;}
+                    extra=false;
+                }
+            }
+            return style.bubbles(input,examples,replies,bursts);
         }
         int infer(){
             if(cancelled)return 2;
@@ -165,6 +175,7 @@ final class Mirror {
             }
             List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,input,lab);
             found=examples.size();
+            if(!starter)count=nextCount(examples);
             JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,count,prompt->{
                 if(cancelled)return new JapaneseReply.Result(2,"",0);
                 return lab.decode(prompt,style.tokenBudget(count),JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
@@ -188,7 +199,7 @@ final class Mirror {
                     long when=sent;
                     List<String> parts=Conversation.split(lab.text.trim(),1);
                     for(int i=0;i<parts.size();i++){
-                        if(i>0)when+=Conversation.bubbleDelay(parts.get(i));
+                        if(i>0)when+=style.bubbleDelay(parts.get(i));
                         timer.extra(key,parts.get(i),when,1);
                     }
                     timer.tick();

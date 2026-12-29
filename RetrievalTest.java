@@ -69,13 +69,20 @@ public class RetrievalTest {
         }
         assert paced.average()==8;
         int multi=0;
-        for(int i=0;i<10;i++)if(paced.bubbles(i)>1)multi++;
+        for(int i=0;i<10;i++)if(paced.bubbles("元気",Collections.emptyList(),i,multi)>1)multi++;
+        assert paced.bubbles("元気",Collections.singletonList(new Retrieval.Pair("元気","うん||元気")),0,0)==2;
+        assert paced.bubbles("元気",Collections.singletonList(new Retrieval.Pair("元気","うん")),9,0)==1;
+        assert paced.bubbleDelay("短い")==1000;
+        assert JapaneseReply.withoutQuote(new JapaneseReply.Result(0,"「もう着いた？」\nまだだよ",10),"もう着いた？").text.equals("まだだよ");
+        assert JapaneseReply.withoutQuote(new JapaneseReply.Result(0,"もう着いた？って聞いた",10),"もう着いた？").text.endsWith("って聞いた");
         assert multi==3&&paced.tokenBudget(1)<paced.tokenBudget(2);
         JapaneseReply.Result one=JapaneseReply.shape(new JapaneseReply.Result(0,"了解だよ||また明日",9),1,8);
         assert one.text.equals("了解だよ");
         JapaneseReply.Result two=JapaneseReply.shape(new JapaneseReply.Result(0,"行こう！駅前で会おう",9),2,8);
         assert two.text.equals("行こう！||駅前で会おう");
         assert JapaneseReply.shape(new JapaneseReply.Result(0,"いいね",3),2,8).text.equals("いいね");
+        assert !JapaneseReply.usable("今日はお休み！","今日はお休み。");
+        assert JapaneseReply.usable("おはよう！","おはよう");
         int[] invalid={0};
         JapaneseReply.Result retry=JapaneseReply.generate(paced,"夕飯どうする？",ChatFormat.QWEN,false,
             Collections.emptyList(),Collections.emptyList(),1,prompt->{
