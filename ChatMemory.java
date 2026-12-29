@@ -97,8 +97,11 @@ final class ChatMemory {
             return new Trained(guide,rows.size());
         }finally{db.endTransaction();}
     }
-    List<Retrieval.Pair> search(String room,String signature,String input,Lab lab){
-        Retrieval.Nearest best=new Retrieval.Nearest(vector(lab,input));
+    static JapaneseReply.Judge judge(Lab lab,float[] query){
+        return text->Retrieval.cosine(query,Retrieval.serialize(vector(lab,text.replace("||"," "))));
+    }
+    List<Retrieval.Pair> search(String room,String signature,float[] query){
+        Retrieval.Nearest best=new Retrieval.Nearest(query);
         try(Cursor c=db.rawQuery("SELECT v.trigger_text,v.reply,v.vec FROM voice_pairs v JOIN voice_profile p "
             +"ON p.room=v.room WHERE v.room=? AND p.signature=? ORDER BY v.ord DESC",new String[]{room,signature})){
             while(c.moveToNext())best.consider(c.getString(0),c.getString(1),c.getBlob(2));

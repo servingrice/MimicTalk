@@ -173,10 +173,12 @@ final class Mirror {
                 }
                 if(!answer.isEmpty()&&history.size()<4)history.addFirst(new String[]{q,answer});
             }
-            List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,input,lab);
+            float[] query=starter?null:ChatMemory.vector(lab,input);
+            List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,query);
             found=examples.size();
             if(!starter)count=nextCount(examples);
-            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,count,prompt->{
+            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,count,
+                starter?null:ChatMemory.judge(lab,query),prompt->{
                 if(cancelled)return new JapaneseReply.Result(2,"",0);
                 return lab.decode(prompt,style.tokenBudget(count),JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
             });

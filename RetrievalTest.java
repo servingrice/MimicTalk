@@ -83,6 +83,29 @@ public class RetrievalTest {
         assert JapaneseReply.shape(new JapaneseReply.Result(0,"いいね",3),2,8).text.equals("いいね");
         assert !JapaneseReply.usable("今日はお休み！","今日はお休み。");
         assert JapaneseReply.usable("おはよう！","おはよう");
+        JapaneseReply.Result dinner=new JapaneseReply.Result(0,"カレーにしよう",6);
+        JapaneseReply.Result offTopic=new JapaneseReply.Result(0,"明日も晴れるよ",6);
+        JapaneseReply.Judge topic=t->t.contains("カレー")?.8:.1;
+        String ask="夕飯どうする？";
+        assert JapaneseReply.quality(dinner,ask,"",1,8,topic)>JapaneseReply.quality(offTopic,ask,"",1,8,topic);
+        int[] rankCalls={0};
+        JapaneseReply.Result picked=JapaneseReply.generate(paced,ask,ChatFormat.QWEN,false,
+            Collections.emptyList(),Collections.emptyList(),1,topic,prompt->rankCalls[0]++==0?
+                new JapaneseReply.Result(0,"カレーを一緒に作ってみるのはどうかな",18):dinner);
+        assert picked.text.equals(dinner.text);
+        rankCalls[0]=0;
+        JapaneseReply.Result retained=JapaneseReply.generate(paced,ask,ChatFormat.QWEN,false,
+            Collections.emptyList(),Collections.emptyList(),1,t->{throw new IllegalStateException();},
+            prompt->rankCalls[0]++==0?new JapaneseReply.Result(0,"うどん",3):new JapaneseReply.Result(0,ask,6));
+        assert retained.text.equals("うどん");
+        rankCalls[0]=0;
+        JapaneseReply.Result compact=JapaneseReply.generate(paced,ask,ChatFormat.QWEN,false,
+            Collections.emptyList(),Collections.emptyList(),1,topic,prompt->{
+                rankCalls[0]++;
+                if(prompt.contains("意味を変えず"))return dinner;
+                return new JapaneseReply.Result(0,"夕飯はみんなでカレーを作ろうよ",15);
+            });
+        assert rankCalls[0]==3&&compact.text.equals(dinner.text);
         int[] invalid={0};
         JapaneseReply.Result retry=JapaneseReply.generate(paced,"夕飯どうする？",ChatFormat.QWEN,false,
             Collections.emptyList(),Collections.emptyList(),1,prompt->{

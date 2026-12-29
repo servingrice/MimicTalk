@@ -103,6 +103,20 @@ final class JapaneseReply {
 
     // Only the prefix is constant. The exact token cache in probe.cpp also reuses
     // any unchanged turns that happen to follow it.
+    interface Judge { double affinity(String text); }
+    static double quality(Result r,String input,String last,int count,int target,Judge judge){
+        if(!valid(r,input))return Double.NEGATIVE_INFINITY;
+        double similarity=0;
+        try{
+            double value=judge.affinity(r.text);
+            if(Double.isFinite(value))similarity=value;
+        }catch(IllegalStateException unavailable){
+            // Optional ranking must not discard a valid reply on encoder failure.
+        }
+        return 16*similarity+score(input,r.text,last)
+            -distance(r.text,count,target)*6.0/Math.max(4,target)
+            -(echo(input,r.text)?10:0);
+    }
     static Result generate(Persona style,String input,ChatFormat format,boolean starter,
                            List<String[]> history,List<Retrieval.Pair> hits,Decoder decoder){
         return generate(style,input,format,starter,history,hits,0,decoder);
@@ -157,6 +171,10 @@ final class JapaneseReply {
     }
     static Result generate(Persona style,String input,ChatFormat format,boolean starter,
                            List<String[]> history,List<Retrieval.Pair> hits,int count,Decoder decoder){
+        return generate(style,input,format,starter,history,hits,count,null,decoder);
+    }
+    static Result generate(Persona style,String input,ChatFormat format,boolean starter,
+                           List<String[]> history,List<Retrieval.Pair> hits,int count,Judge judge,Decoder decoder){
         String head=style.prefix(format);
         int target=style.average();
         String size=count==0?"":"【返信形式】"+(count==1?"一言だけ。分割しない。":count+"通に分け、間を||で区切る。")
@@ -196,7 +214,8 @@ final class JapaneseReply {
             ||repeats(first.text,last)||hello&&(!matchesTime(input,first.text)||first.text.length()>32)
             ||first.text.length()>52||first.text.contains("**")||echo(input,first.text)
             ||question&&(first.text.length()<Math.min(6,target/2)||Conversation.kind(first.text)==0));
-        if(good&&!weak)return first;
+        boolean rank=judge!=null&&!hello&&!starter&&count>0;
+        if(good&&!weak&&(!rank||distance(first.text,count,target)<=1))return first;
 
         // Retry without noisy evidence while retaining the same role and manual.
         String hint=starter?"新しい話題で自然な一言だけ。":"次の文に日本語で一言だけ答えて。挨拶や呼びかけは不要。\n";
@@ -208,10 +227,30 @@ final class JapaneseReply {
             // without reproducing the data or inventing a commitment.
             hint="友人からのメッセージに、受け取った側として短く反応して。元の文や数字は復唱しない。\n友人：";
         }
+        if(rank&&good&&!echo(input,first.text)){
+            hint=(question?"聞かれたことに直接答えて。":"友人の話の内容にひと言リアクションして。")
+                +"復唱せず、"+target+"文字以内の短い返事"+(count>1?"を"+count+"通、||で区切って":"だけ")+"。\n友人：";
+        }
         Result second=greet(start,decoder.decode(head+format.question(hint+tail(input,400))+start));
         if(second.code==-1)second=decoder.decode(head+format.question(hint+tail(input,180)));
         if(second.code==2)return second;
         second=shape(withoutQuote(second,input),count,target);
+        if(rank&&(good||valid(second,input))){
+            double a=quality(first,input,last,count,target,judge),b=quality(second,input,last,count,target,judge);
+            Result best=b>a?second:first;
+            if(distance(best.text,count,target)<=target/3&&!echo(input,best.text))return best;
+            String brief="「"+tail(input,240)+"」への返信。話題に合う短い日本語で、"
+                +(count>1?count+"通を||で分けて、各":"一言だけ")+target+"文字程度。説明なし。";
+            if(length(best.text)>target*count&&!echo(input,best.text)){
+                brief="次の返事を意味を変えずに短くして。"+(count>1?"各"+target+"文字以内、区切りは||。":target+"文字以内。")
+                    +"短くした文だけ書いて。\n"+best.text;
+            }else if(echo(input,best.text)){
+                brief="「"+tail(input,240)+"」に短く反応して。復唱せず、相づちだけ。";
+            }
+            Result extra=shape(withoutQuote(decoder.decode(head+format.question(brief)),input),count,target);
+            if(extra.code==2)return extra;
+            return quality(extra,input,last,count,target,judge)>Math.max(a,b)?extra:best;
+        }
         if(valid(second,input)&&(!good||score(input,second.text,last)-distance(second.text,count,target)>
             score(input,first.text,last)-distance(first.text,count,target)))return second;
         if(good)return first;
