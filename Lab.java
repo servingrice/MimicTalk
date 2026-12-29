@@ -11,8 +11,9 @@ import java.util.concurrent.*;
 
 public class Lab extends Application {
     static { System.loadLibrary("probe"); }
-    native long load(int fd);
-    native int run(long h,byte[] text,int limit,boolean fresh,boolean chat);
+    native long load(int fd,boolean embedding);
+    native float[] embed(long h,byte[] text);
+    native int run(long h,byte[] text,int limit,boolean fresh,float temperature,float repeatPenalty);
     native void release(long h);
     native void stopRun(long h);
     native void resetRun(long h);
@@ -22,6 +23,9 @@ public class Lab extends Application {
     static final int IDLE=0,LOADING=1,PENDING=2,RUNNING=3;
     int state,revision;
     long engine;
+    private long searchEngine;
+    private String searchURI="";
+    volatile String embedding="";
     boolean jp,stop;
     String status="モデルを選択してください",meta="端末内で処理  /  外部通信なし",metrics="初回応答  —      生成速度  —";
     String model="",title="S24 Local Lab",draft="";
@@ -32,6 +36,7 @@ public class Lab extends Application {
     final Map<String,String> library=new LinkedHashMap<>();
     @Override public void onCreate(){
         super.onCreate();prefs=getSharedPreferences("models",MODE_PRIVATE);
+        embedding=prefs.getString("embedding","");
         for(Map.Entry<String,?> x:prefs.getAll().entrySet())if(x.getKey().startsWith("content://"))
             library.put(x.getKey(),(String)x.getValue());
         InferService.channels(this);
@@ -76,18 +81,58 @@ public class Lab extends Application {
         if(n.contains("llm-jp"))return "日本語・高負荷";
         return "追加モデル";
     }
-    String register(Uri u){
+    // These two methods run on the same worker that owns the chat context.
+    void closeEncoder(){
+        if(searchEngine!=0)release(searchEngine);
+        searchEngine=0;searchURI="";
+    }
+    long encoder(){
+        String uri=embedding;
+        if(uri.isEmpty())return 0;
+        if(!searchURI.equals(uri)){
+            closeEncoder();
+            try(ParcelFileDescriptor f=getContentResolver().openFileDescriptor(Uri.parse(uri),"r")){
+                searchEngine=load(f.getFd(),true);
+                if(searchEngine!=0)searchURI=uri;
+            }catch(Exception ignored){return 0;}
+        }
+        return searchEngine;
+    }
+    JapaneseReply.Result decode(String prompt,int limit,float temperature,float penalty){
+        text="";count=0;
+        int code=run(engine,prompt.getBytes(StandardCharsets.UTF_8),limit,false,temperature,penalty);
+        return new JapaneseReply.Result(code,text,count);
+    }
+    String register(Uri u,boolean searchOnly){
         try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(c==null||!c.moveToFirst())return null;
             String n=c.getString(0);
             if(n==null||!n.toLowerCase(Locale.ROOT).endsWith(".gguf"))return null;
+            boolean search=n.toLowerCase(Locale.ROOT).contains("qwen3-embedding");
+            if(searchOnly&&!search)return null;
             getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if(search){
+                library.remove(u.toString());
+                prefs.edit().remove(u.toString()).apply();
+                String old=embedding;
+                embedding=u.toString();
+                prefs.edit().putString("embedding",embedding).apply();
+                if(!old.isEmpty()&&!old.equals(embedding))forget(old);
+                worker.execute(this::closeEncoder);
+                if(MessengerApp.instance!=null)MessengerApp.instance.mirror.modelChanged();
+                return embedding;
+            }
             library.put(u.toString(),n);
             prefs.edit().putString(u.toString(),n).apply();
             return u.toString();
         }catch(Exception ignored){return null;}
     }
     void forget(String key){
+        if(key.equals(embedding)){
+            embedding="";prefs.edit().remove("embedding").apply();
+            worker.execute(this::closeEncoder);
+            if(MessengerApp.instance!=null)MessengerApp.instance.mirror.modelChanged();
+        }
         library.remove(key);prefs.edit().remove(key).apply();
         try{getContentResolver().releasePersistableUriPermission(Uri.parse(key),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
     }
@@ -98,11 +143,12 @@ public class Lab extends Application {
         status=uri.isEmpty()?"解放中…":"読み込み中…";
         meta=uri.isEmpty()?"端末内で処理  /  外部通信なし":name;publish();
         worker.execute(()->{
+            closeEncoder();
             release(old);
             long time=SystemClock.elapsedRealtime();long h=0,size=0;
             if(!uri.isEmpty()){
                 try(ParcelFileDescriptor f=getContentResolver().openFileDescriptor(Uri.parse(uri),"r")){
-                    size=f.getStatSize();h=load(f.getFd());
+                    size=f.getStatSize();h=load(f.getFd(),false);
                 }catch(Exception ignored){}
             }
             long got=h,bytes=size;
@@ -117,6 +163,7 @@ public class Lab extends Application {
                     meta="LLM-jp-4 8B / Qwen3 の対応GGUFを再選択";
                     prefs.edit().remove("last").apply();
                 }else{status="モデルを解放しました";prefs.edit().remove("last").apply();}
+                if(MessengerApp.instance!=null)MessengerApp.instance.mirror.modelChanged();
                 publish();
             });
         });
@@ -174,14 +221,14 @@ public class Lab extends Application {
             int rc;
             if(job!=null){try{rc=job.infer();}catch(RuntimeException e){rc=-2;}}else do{
                 String prompt=(jp?"":"<|im_start|>system\n自然な日本語で短く答えて。返信文だけを書いて。<|im_end|>\n")+String.join("",prev)+turn;
-                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh,false);
+                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh,0f,1f);
                 if(rc!=-1||prev.isEmpty())break;
                 prev.removeFirst();
             }while(true);
             if(count>0&&job==null)push(last);
             int code=rc;
             main.post(()->{
-                boolean success=(code==0||code==1)&&count>0&&!text.trim().isEmpty()&&!stop;
+                boolean success=(code==0||code==1)&&((job!=null&&job.training)||count>0&&!text.trim().isEmpty())&&!stop;
                 if(stop||code==2)status="停止しました";
                 else if(code==-1)status="入力が長すぎます";
                 else if(code==JapaneseReply.INVALID)status="自然な日本語の返信を作れませんでした。質問を言い換えるか、別のモデルを試してください。";
@@ -206,5 +253,3 @@ public class Lab extends Application {
         });
     }
 }
-
-

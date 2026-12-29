@@ -38,7 +38,7 @@ API(void,stopRun)(JNIEnv*,jobject,jlong ptr){((Engine*)ptr)->cancel=true;}
 API(void,resetRun)(JNIEnv*,jobject,jlong ptr){((Engine*)ptr)->cancel=false;}
 API(jint,threads)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->threads;}
 API(jboolean,isJP)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->jp;}
-API(jlong,load)(JNIEnv*,jobject,jint fd){
+API(jlong,load)(JNIEnv*,jobject,jint fd,jboolean embedding){
     try {
         static bool init=[](){llama_backend_init();return true;}();
         char magic[4];struct stat st{};
@@ -57,8 +57,16 @@ API(jlong,load)(JNIEnv*,jobject,jint fd){
         e->jp=string(arch)=="llama"&&llama_vocab_n_tokens(v)==196608&&
               string(llama_vocab_get_text(v,10))=="<|start|>";
         if(!e->jp && string(arch)!="qwen3")return 0;
+        char family[128]={};
+        llama_model_meta_val_str(e->model,"general.basename",family,sizeof(family));
+        if(embedding!=(string(family)=="qwen3-embedding"))return 0;
         auto c=llama_context_default_params();
         c.n_ctx=e->jp?1024:2048;c.n_batch=128;c.n_ubatch=128;
+        if(embedding){
+            c.embeddings=true;
+            c.pooling_type=LLAMA_POOLING_TYPE_LAST;
+            c.n_ctx=c.n_batch=c.n_ubatch=512;
+        }
         int cores=sysconf(_SC_NPROCESSORS_ONLN); e->threads=std::max(1,std::min(6,cores-2)); c.n_threads=c.n_threads_batch=e->threads;c.flash_attn_type=LLAMA_FLASH_ATTN_TYPE_ENABLED;
         if(e->jp){
             c.type_k=c.type_v=GGML_TYPE_Q8_0;
@@ -71,7 +79,7 @@ API(jlong,load)(JNIEnv*,jobject,jint fd){
         auto tp=ggml_threadpool_params_default(e->threads);
         // Keep worker threads alive across decode calls. Let Android schedule if constrained.
         cpu_set_t mask;CPU_ZERO(&mask);
-        if(sched_getaffinity(0,sizeof(mask),&mask)==0){
+        if(!embedding&&sched_getaffinity(0,sizeof(mask),&mask)==0){
             bool ok=true;for(int i=2;i<8;i++)ok&=CPU_ISSET(i,&mask);
             if(ok && e->threads==6){e->originalMask=mask;e->pinned=true;for(int i=2;i<8;i++)tp.cpumask[i]=true;tp.strict_cpu=true;}
         }
@@ -81,7 +89,30 @@ API(jlong,load)(JNIEnv*,jobject,jint fd){
         return (jlong)e.release();
     } catch(...){return 0;}
 }
-API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh,jboolean chat){
+// Separate context: a lookup must never invalidate the chat model's prefix cache.
+API(jfloatArray,embed)(JNIEnv* j,jobject,jlong ptr,jbyteArray input){
+    auto e=(Engine*)ptr;
+    if(!e)return nullptr;
+    try{
+        string text(j->GetArrayLength(input),0);
+        j->GetByteArrayRegion(input,0,text.size(),(jbyte*)text.data());
+        const auto vocab=llama_model_get_vocab(e->model);
+        vector<llama_token> tokens(text.size()+8);
+        int n=llama_tokenize(vocab,text.data(),text.size(),tokens.data(),tokens.size(),true,false);
+        if(n<=0)return nullptr;
+        if(tokens[n-1]!=llama_vocab_eos(vocab))tokens[n++]=llama_vocab_eos(vocab);
+        const int length=min(n,(int)llama_n_ctx(e->ctx));
+        e->reset();
+        if(llama_decode(e->ctx,llama_batch_get_one(tokens.data()+n-length,length)))return nullptr;
+        const float* values=llama_get_embeddings_seq(e->ctx,0);
+        if(!values)return nullptr;
+        int dim=llama_model_n_embd_out(e->model);
+        auto result=j->NewFloatArray(dim);
+        if(result)j->SetFloatArrayRegion(result,0,dim,values);
+        return result;
+    }catch(...){return nullptr;}
+}
+API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh,jfloat temperature,jfloat penalty){
     auto e=(Engine*)ptr;
     try{
         auto v=llama_model_get_vocab(e->model);
@@ -109,11 +140,13 @@ API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jbool
         // user's message or in examples, which may be needed to answer the question.
         unique_ptr<llama_sampler,decltype(&llama_sampler_free)> sampler(
             llama_sampler_chain_init(llama_sampler_chain_default_params()),llama_sampler_free);
-        if(chat){
+        if(temperature>0){
             llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_k(40));
-            llama_sampler_chain_add(sampler.get(),llama_sampler_init_penalties(40,1.08f,0.25f,0.0f));
-        }
-        llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
+            if(penalty!=1.0f)llama_sampler_chain_add(sampler.get(),llama_sampler_init_penalties(limit,penalty,0,0));
+            llama_sampler_chain_add(sampler.get(),llama_sampler_init_top_p(0.9f,1));
+            llama_sampler_chain_add(sampler.get(),llama_sampler_init_temp(temperature));
+            llama_sampler_chain_add(sampler.get(),llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+        }else llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
         string reply;
         for(int i=1;i<=limit;i++){
             if(e->cancel)return 2;

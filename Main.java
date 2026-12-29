@@ -134,7 +134,7 @@ public class Main extends Activity {
         entry.setText("");lab.begin(msg,standard);
     }
     void render(){
-        boolean idle=lab.state==Lab.IDLE||lab.job!=null,live=lab.job==null&&lab.state>=Lab.PENDING;
+        boolean idle=lab.state==Lab.IDLE,live=lab.job==null&&lab.state>=Lab.PENDING;
         model.setText(lab.model.isEmpty()&&idle?"モデルを選択":lab.title);
         status.setText(lab.status);info.setText(lab.meta);stats.setText(lab.metrics);
         card.setEnabled(idle);enable(bench,idle&&lab.engine!=0);enable(reset,idle&&!lab.chat.isEmpty());
@@ -147,7 +147,7 @@ public class Main extends Activity {
                     label(chat,"",9,muted);
                     label(chat,"モデルを登録して始める",18,ink).setTypeface(Typeface.DEFAULT_BOLD);
                     label(chat,"上のカードから「GGUFを追加」を選びます。複数のファイルを長押しで選択して登録できます。",14,muted);
-                    label(chat,"Qwen3 0.6B  ·  速度重視\nQwen3 1.7B  ·  速度と品質のバランス\nLLM-jp-4 8B  ·  高負荷",14,teal);
+                    label(chat,"Qwen3 0.6B  ·  速度重視\nQwen3 1.7B  ·  速度と品質のバランス\nLLM-jp-4 8B  ·  高負荷\nQwen3-Embedding 0.6B  ·  AIトークの検索用",14,teal);
                 }else label(chat,"回答は端末内で生成します。別のアプリに移っても生成を続けます。会話は保存しません。",14,muted);
             }
             for(int i=0;i<lab.chat.size();i++)answer=bubble(lab.chat.get(i),i%2==0);
@@ -166,9 +166,10 @@ public class Main extends Activity {
             String name=lab.library.get(id);
             rows.add((id.equals(lab.model)?"✓  ":"")+Lab.shortName(name)+"\n"+Lab.mode(name)+"  ·  "+name);
         }
-        rows.add("＋  GGUFを追加");
+        rows.add("＋  GGUFを追加\n生成用 または Qwen3-Embedding");
+        rows.add(lab.embedding.isEmpty()?"検索用モデルを選択…":"検索用  ✓  Qwen3-Embedding  ·  変更…");
         if(lab.engine!=0)rows.add("メモリからモデルを解放");
-        if(!ids.isEmpty())rows.add("登録を解除…");
+        if(!ids.isEmpty()||!lab.embedding.isEmpty())rows.add("登録を解除…");
         AlertDialog dlg=new AlertDialog.Builder(this).setTitle("モデルを選択")
             .setNegativeButton("閉じる",null).create();
         ScrollView sv=new ScrollView(this);LinearLayout menu=box(null,false);sv.addView(menu);
@@ -182,8 +183,8 @@ public class Main extends Activity {
             line.setOnClickListener(v->{
                 dlg.dismiss();
                 if(pos<ids.size()){String id=ids.get(pos);if(!id.equals(lab.model))switchTo(id);}
-                else if(pos==ids.size())pick();
-                else if(lab.engine!=0&&pos==ids.size()+1)switchTo("");
+                else if(pos<=ids.size()+1)pick(pos>ids.size());
+                else if(lab.engine!=0&&pos==ids.size()+2)switchTo("");
                 else remove(ids);
             });
         }
@@ -203,26 +204,33 @@ public class Main extends Activity {
     }
     void remove(ArrayList<String> ids){
         ids.remove(lab.model);
+        if(!lab.embedding.isEmpty())ids.add(lab.embedding);
         if(ids.isEmpty()){Toast.makeText(this,"使用中のモデルは先に解放してください",Toast.LENGTH_LONG).show();return;}
-        String[] rows=new String[ids.size()];for(int i=0;i<rows.length;i++)rows[i]=lab.library.get(ids.get(i));
+        String[] rows=new String[ids.size()];for(int i=0;i<rows.length;i++)rows[i]=ids.get(i).equals(lab.embedding)?"検索用  ·  Qwen3-Embedding":lab.library.get(ids.get(i));
         new AlertDialog.Builder(this).setTitle("登録だけを解除（ファイルは保持）")
             .setItems(rows,(d,i)->{lab.forget(ids.get(i));choose();}).setNegativeButton("戻る",null).show();
     }
-    void pick(){
+    void pick(boolean searchOnly){
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
            .putExtra(DocumentsContract.EXTRA_INITIAL_URI,DocumentsContract.buildDocumentUri("com.android.externalstorage.documents","primary:Download/S24Lab"))
            .setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-           .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),11);
+           .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,!searchOnly).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),searchOnly?12:11);
     }
     @Override protected void onActivityResult(int code,int rc,Intent data){
-        super.onActivityResult(code,rc,data);if(code!=11||rc!=RESULT_OK||data==null)return;
+        super.onActivityResult(code,rc,data);if((code!=11&&code!=12)||rc!=RESULT_OK||data==null)return;
+        if(lab.state!=Lab.IDLE){Toast.makeText(this,"処理の終了後にもう一度選んでください",Toast.LENGTH_LONG).show();return;}
         ArrayList<String> ids=new ArrayList<>();
         ClipData items=data.getClipData();
         if(items!=null){
-            for(int i=0;i<items.getItemCount();i++)ids.add(lab.register(items.getItemAt(i).getUri()));
-        }else if(data.getData()!=null)ids.add(lab.register(data.getData()));
-        ids.removeAll(Collections.singleton(null));
-        if(ids.isEmpty()){Toast.makeText(this,"端末内の .gguf を選択してください",Toast.LENGTH_LONG).show();return;}
+            for(int i=0;i<items.getItemCount();i++)ids.add(lab.register(items.getItemAt(i).getUri(),code==12));
+        }else if(data.getData()!=null)ids.add(lab.register(data.getData(),code==12));
+        boolean registered=ids.contains(lab.embedding);
+        ids.removeIf(id->!lab.library.containsKey(id));
+        if(registered){
+            Toast.makeText(this,"AIトークの検索用モデルを登録しました",Toast.LENGTH_SHORT).show();
+            if(ids.isEmpty()){render();return;}
+        }
+        if(ids.isEmpty()){Toast.makeText(this,code==12?"検索用の Qwen3-Embedding-0.6B-Q8_0.gguf を選んでください":"端末内の .gguf を選択してください",Toast.LENGTH_LONG).show();return;}
         ids.sort(Comparator.comparing(i->rank(lab.library.get(i))));
         if(lab.engine==0||ids.size()==1)switchTo(ids.get(0));else choose();
     }
@@ -234,6 +242,3 @@ public class Main extends Activity {
     }
     void bottom(){scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));}
 }
-
-
-

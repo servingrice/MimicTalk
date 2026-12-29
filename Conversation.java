@@ -3,7 +3,7 @@ import java.util.*;
 import java.util.regex.*;
 
 final class Conversation {
-    static final long BREAK=45*60000L, BURST=90000L, DAY=86400000L;
+    static final long BREAK=45*60000L, BURST=60000L, DAY=86400000L;
     static final Pattern BYE=Pattern.compile("おやす|またね|また明日|じゃあね|ばいばい|バイバイ|寝るね|失礼します|おつかれさま|お疲れ様|good ?night|bye",Pattern.CASE_INSENSITIVE);
     static final Pattern ACK=Pattern.compile("^(うん|はい|了解|りょ|おけ|わかった|なるほど|そっか|ありがと|どうも|ok|thx|そうだね|👍|笑|w+)",Pattern.CASE_INSENSITIVE);
     static int kind(String s){
@@ -96,8 +96,19 @@ final class Conversation {
         return "会話の区切り（45分以上）  "+sessions+"回\n相手から開始  "+starts.size()+"回\n相手の連投  "+(runs[2]+runs[3])+"回（3通以上 "+runs[3]+"回）\nこちらの発言で終了  "+Arrays.stream(ends).sum()+"回"+
             (starts.isEmpty()?"\n開始時刻は記録が集まるまで日中〜夜に推定します。":"");
     }
+    static long bubbleDelay(String text){
+        return Math.min(1500L,500L+35L*text.codePointCount(0,text.length()));
+    }
     static List<String> split(String body,int count){
         List<String> result=new ArrayList<>();
+        body=body.replaceAll("(?<=[。？！!?])\\s*[|｜]\\s*(?=[ぁ-んァ-ヶ一-龯])","||");
+        if(body.contains("||")||body.contains("｜｜")){
+            for(String part:body.split("(?:\\|\\||｜｜)+")){
+                String s=part.trim();
+                if(!s.isEmpty())result.add(s);
+            }
+            if(!result.isEmpty())return result;
+        }
         for(String s:body.trim().split("\\s*(?:\\r?\\n|｜｜|\\|\\|)+\\s*")){
             s=s.replaceFirst("^[-・•]\\s+","").trim();
             if(!s.isEmpty()&&!result.contains(s))result.add(s);

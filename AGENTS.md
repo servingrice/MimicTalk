@@ -30,7 +30,7 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 ### ホーム・端末内推論
 
 - Main.java、LabScreen.java、Lab.java、InferService.java、probe.cpp、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
-- AIの学習は本人との直近1,000通から特徴と例を選んでプロンプトに反映する方式。モデルの重みは更新しない。Persona.java が口調の集計と返信例の選択、JapaneseReply.java が日本語の出力チェックと再生成、Mirror.java がAI履歴の取得と推論の呼び出しを担当する。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
+- AIの学習は直近1,000通からの口調抽出と検索。モデルの重みは更新しない。Persona.java と StyleGuide.java が統計と口調マニュアルを作り、Retrieval.java と ChatMemory.java が会話ペア、ベクトル検索とSQLite保存を担当する。Mirror.java は学習、AI履歴、生成を調整し、JapaneseReply.java が日本語を確認する。検索用の Qwen3-Embedding と生成用のモデルは別のコンテキストを使う。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
 
 ### 本人トーク・通信
 
@@ -40,8 +40,8 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 
 ### AIトーク・時間制御
 
-- Rhythm.java、Conversation.java、Mirror.java、ReplyAlarm.java。AI入力は400文字、返信は最大64トークン。送信後すぐ生成し、演算中の通知に本文を載せず、画面に生成途中や進捗を出さない。生成後、送信時を起点に生成時間を含めて既読、返信の順で表示する。生成済みの予約は SQLite に保存する。
-- 45分以上の空白で会話を区切り、既読のみで終わる場合もある。90秒以内の連投傾向を参照して最大3通に分ける。ユーザーの追加送信時は古い未表示分を破棄してまとめ直す。AI発信は相手別に停止でき、返事がない間は繰り返さない。履歴消去時は対応する予約も消す。
+- Rhythm.java、Conversation.java、Mirror.java、ReplyAlarm.java。AI入力は400文字、返信は最大120トークン。送信後すぐ生成し、演算中の通知に本文を載せず、画面に生成途中や進捗を出さない。生成後、送信時を起点に生成時間を含めて既読、返信の順で表示する。生成済みの予約は SQLite に保存する。
+- 45分以上の空白で会話を区切り、既読のみで終わる場合もある。1分以内の連投をまとめ、生成文の || で吹き出しを分ける。2通目以降は0.5〜1.5秒ずつ空ける。ユーザーの追加送信時は古い未表示分を破棄してまとめ直す。AI発信は相手別に停止でき、返事がない間は繰り返さない。履歴消去時は対応する予約も消す。
 
 ### LINE の取り込み
 
@@ -50,7 +50,7 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 
 ## 検証と公開
 
-- dev.ps1 の5テストは Persona、Rhythm、Conversation、LineHistory、Discovery。Java の追加時は p2p.ps1 の javac リストと必要に応じて dev.ps1 の対象を更新する。C++ やビルド変更時は両ABIで通常ビルドし、署名検証、パッケージ名、起動先を確認する。
+- dev.ps1 の6テストは Persona、Rhythm、Conversation、LineHistory、Retrieval、Discovery。Java の追加時は p2p.ps1 の javac リストと必要に応じて dev.ps1 の対象を更新する。C++ やビルド変更時は両ABIで通常ビルドし、署名検証、パッケージ名、起動先を確認する。
 - 通信変更時は python test_signal.py、python test_mail.py、python test_relay.py を実行する。後者には JDK 17 以上の JAVA_HOME と OpenSSL が必要。端末2台で LAN と別回線、オフライン復帰、重複、既読を確認する。
 - 共有変更時は架空の履歴でキャンセル、配役入れ替え、再取り込みを確認する。v4.8 公開時点で S24 でのテストアプリ経由の共有は確認済み。実際の LINE からの直接共有は未確認。テスト結果には実施した範囲と未確認の範囲を区別して記す。
 - 署名鍵、認証情報、履歴、DB、モデル、端末のスクリーンショット、生成物はソースに含めない。リリースを依頼された場合は AndroidManifest.xml の版と p2p.ps1 の出力名、README を合わせ、既存配布版と署名の互換性を確認する。タグのコミットと APK、signal_server.py の SHA-256 を公開後に照合する。

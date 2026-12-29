@@ -5,7 +5,8 @@ import java.util.regex.Pattern;
 
 /** Local chat only. Do not feed rejected completions into the next prompt. */
 final class JapaneseReply {
-    static final int INVALID=-3;
+    static final int INVALID=-3, LIMIT=120;
+    static final float TEMPERATURE=.8f, REPEAT_PENALTY=1.12f;
     static final Pattern KANA=Pattern.compile("[ぁ-ゖァ-ヺ]");
     static final Pattern SHORT=Pattern.compile("^(了解|大丈夫|感謝|同感|賛成|最高|本当|当然|明日|今日|今夜|週末|無理|残念|何時|何分|何処|何|[0-9０-９]{1,2}時([0-9０-９]{1,2}分)?)[。？！!?〜笑w]*$");
     static final Pattern META=Pattern.compile("(?i)<\\||</?think|\\uFFFD|(?:^|\\n)\\s*(?:AI|user|assistant|system|自分|相手|返信例?|回答|質問例?)\\s*[:：]|返信本文|相手の発言|チャットの返信|言語モデル|プロンプト");
@@ -40,8 +41,34 @@ final class JapaneseReply {
     static String normalized(String s){
         return s.replaceAll("[\\s\\p{P}　]+","").toLowerCase(Locale.ROOT);
     }
+    static final Pattern GREETING=Pattern.compile("おはよ|こんにちは|こんばんは|おやすみ|またね|バイバイ|さよなら");
+    static final Pattern HELLO=Pattern.compile("^(?:おは(?:よ[うーっ]?|っす)?|こんにちは|こんばんは)[！!。〜ーっ笑w\\s]*$");
+    static final Pattern SERVICE=Pattern.compile("何か(?:ご興味|お手伝い|お困り|ご質問|お役に)|お手伝いしましょうか|ご用件|お気軽に(?:お|ご)|どのようなご|お問い合わせください");
+    static String opening(String input){
+        String s=input.trim();
+        if(!HELLO.matcher(s).matches())return "";
+        return s.startsWith("お")?"おは":s.startsWith("こんに")?"こんに":"こんばん";
+    }
+    static boolean matchesTime(String input,String answer){
+        String start=opening(input);
+        if(answer.contains(start))return true;
+        return start.equals("おは")&&answer.matches("(?s).*(おっは|はよ|オハ|眠い|起き|朝|早い).*");
+    }
+    // On retry, prefill the first syllables of a greeting in the assistant turn.
+    // The model still chooses the ending and any subsequent bubbles.
+    static Result greet(String start,Result r){
+        if(start.isEmpty()||r.code!=0&&r.code!=1||r.text.isEmpty())return r;
+        String s=r.text.startsWith(start)?r.text:start+r.text;
+        if(s.length()>32||SERVICE.matcher(s).find()){
+            int end=0;
+            while(end<s.length()&&"！!。？?\\n".indexOf(s.charAt(end))<0)end++;
+            if(end<s.length()&&end>=3)s=s.substring(0,end+1).trim();
+        }
+        return new Result(r.code,s,r.tokens);
+    }
     static boolean usable(String q,String answer){
-        if(!readable(answer)||Persona.SECRET.matcher(answer).find())return false;
+        if(!readable(answer)||SERVICE.matcher(answer).find()||Persona.SECRET.matcher(answer).find())return false;
+        if(Conversation.kind(q)==0&&!GREETING.matcher(q).find()&&GREETING.matcher(answer).find())return false;
         String a=normalized(answer);
         String input=normalized(q);
         if(input.length()>=3&&a.equals(input)&&Conversation.kind(q)==0)return false;
@@ -53,7 +80,7 @@ final class JapaneseReply {
     // must not turn the last assistant message into an unrelated reply template.
     static final Pattern REFERENCE=Pattern.compile("^(?:それ|その|そこ|あれ|あの件|さっき|じゃあ|じゃ、|なら|あとで|続き|どうして|どうする|なんで|いつ|何時|どこ|どっち|ほかに|他に|もう少し|もっと詳しく)");
     static boolean follows(String input,List<String[]> history){
-        if(history.isEmpty())return false;
+        if(history.isEmpty()||HELLO.matcher(input.trim()).matches())return false;
         String t=input.trim();
         if(t.matches("(?s)^(ところで|話変わる|話は変わる|別件|そういえば).*"))return false;
         if(normalized(t).length()<=5||REFERENCE.matcher(t).find()||Conversation.kind(t)==2)return true;
@@ -68,41 +95,57 @@ final class JapaneseReply {
     static boolean repeats(String answer,String last){
         if(last.isEmpty())return false;
         String a=normalized(answer),b=normalized(last);
-        return a.equals(b)||Math.min(a.length(),b.length())>=4&&(a.contains(b)||b.contains(a));
+        if(a.equals(b)||Math.min(a.length(),b.length())>=4&&(a.contains(b)||b.contains(a)))return true;
+        String first=normalized(answer.split("\\|\\|",2)[0]);
+        return first.length()>=4&&first.equals(normalized(last.split("\\|\\|",2)[0]));
     }
 
-    // History consists only of displayed AI turns, not samples from the peer.
-    static Result generate(Persona style,String input,boolean jp,boolean starter,int count,
-                           List<String[]> history,Decoder decoder){
-        StringBuilder past=new StringBuilder();
+    // Only the prefix is constant. The exact token cache in probe.cpp also reuses
+    // any unchanged turns that happen to follow it.
+    static Result generate(Persona style,String input,boolean jp,boolean starter,
+                           List<String[]> history,List<Retrieval.Pair> hits,Decoder decoder){
+        String head=style.prefix(jp);
+        List<String> examples=new ArrayList<>();
+        if(!starter)for(Retrieval.Pair ex:hits){
+            if(examples.size()==Retrieval.TOP)break;
+            examples.add(Persona.pair("【過去の参考例】"+tail(ex.trigger,100),Persona.clip(ex.reply,120),jp));
+        }
         String last="";
         List<String[]> clean=new ArrayList<>();
         if(!starter)for(String[] turn:history)if(usable(turn[0],turn[1]))clean.add(turn);
-        if(follows(input,clean))for(String[] turn:clean){
-            past.append(Persona.pair(tail(turn[0],240),turn[1],jp));
+        List<String> past=new ArrayList<>();
+        boolean hello=!starter&&HELLO.matcher(input.trim()).matches();
+        boolean follow=follows(input,clean);
+        // A standalone greeting starts a fresh exchange, even inside the 45-minute window.
+        if(!hello)for(String[] turn:clean){
+            past.add(Persona.pair((follow?"":"【前の話題】")+tail(turn[0],240),turn[1],jp));
             last=turn[1];
         }
-        String head=style.prefix(input,jp,starter,count);
-        String turn=Persona.question(input,jp);
-        Result first=decoder.decode(head+past+turn);
-        if(first.code==-1&&past.length()!=0)first=decoder.decode(head+turn);
+        String current=input;
+        Result first;
+        while(true){
+            first=decoder.decode(head+String.join("",examples)+String.join("",past)+Persona.question(current,jp));
+            if(first.code!=-1)break;
+            if(!past.isEmpty())past.remove(0);
+            else if(!examples.isEmpty())examples.remove(examples.size()-1);
+            else if(current.codePointCount(0,current.length())>400)current=tail(current,400);
+            else break;
+        }
         if(first.code==2||first.code<-1)return first;
 
         boolean good=valid(first,input);
         boolean question=Conversation.kind(input)==0;
-        boolean weak=good&&(repeats(first.text,last)
+        boolean weak=good&&(repeats(first.text,last)||hello&&(!matchesTime(input,first.text)||first.text.length()>32)
             ||first.text.length()>52||first.text.contains("**")||echo(input,first.text)
             ||question&&(first.text.length()<6||Conversation.kind(first.text)==0));
         if(good&&!weak)return first;
 
-        // A different prompt is essential with greedy decoding. Keep the latest message,
-        // without the problematic examples, prior completions, or a failed draft.
-        String retry=starter?"日本語で、友人に短く話しかけてください。":
-            "友人から届いた次のメッセージに、"+style.tone()+"、日本語の一文で返事をしてください。"
-            +(question?"聞かれた内容に直接答えてください。":"")+"説明は不要です。";
-        String compact=Persona.system(retry,jp);
-        Result second=decoder.decode(compact+Persona.question(tail(input,400),jp));
-        if(second.code==-1)second=decoder.decode(compact+Persona.question(tail(input,180),jp));
+        // Retry without noisy evidence while retaining the same role and manual.
+        String hint=starter?"新しい話題で自然な一言だけ。":"次の文に日本語で一言だけ答えて。挨拶や呼びかけは不要。\n";
+        if(hello)hint="友人からの挨拶です。同じ時間帯の挨拶を自然に返してください。\n";
+        String start=hello?opening(input):"";
+        Result second=greet(start,decoder.decode(head+Persona.question(hint+tail(input,400),jp)+start));
+        if(second.code==-1)second=decoder.decode(head+Persona.question(hint+tail(input,180),jp));
         if(second.code==2)return second;
         if(valid(second,input)&&(!good||score(input,second.text,last)>score(input,first.text,last)))return second;
         if(good)return first;
@@ -119,6 +162,7 @@ final class JapaneseReply {
     }
     static int score(String input,String answer,String last){
         int score=answer.length()>=6?1:0;
+        if(HELLO.matcher(input.trim()).matches()&&matchesTime(input,answer))score+=5;
         if(echo(input,answer)||answer.contains("**")||answer.length()>52)score-=2;
         if(repeats(answer,last))score-=3;
         if(Conversation.kind(input)==0&&Conversation.kind(answer)!=0)score+=2;

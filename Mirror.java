@@ -2,7 +2,6 @@ package jp.local.probe;
 import android.database.Cursor;
 import java.util.*;
 import java.util.concurrent.*;
-import java.nio.charset.StandardCharsets;
 
 final class Mirror {
     final MessengerApp app;
@@ -10,28 +9,40 @@ final class Mirror {
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     volatile int generation;
     Persona profile;
+    final ChatMemory memory;
     final ReplyAlarm.Timer timer;
     Mirror(MessengerApp a){
         app=a;lab=(Lab)a.ctx;
         a.db.execSQL("CREATE TABLE IF NOT EXISTS ai_turns(seq INTEGER PRIMARY KEY,room TEXT,q TEXT,reply TEXT,ok INTEGER)");
         a.db.execSQL("CREATE INDEX IF NOT EXISTS ai_room ON ai_turns(room,seq)");
         timer=new ReplyAlarm.Timer(a);
+        memory=new ChatMemory(a.db);
     }
     void learn(){
-        String key=app.id;
+        String key=app.id,name=app.peer;
         int token=++generation;
         profile=null;
         worker.execute(()->{
             if(token!=generation)return;
-            Persona p=new Persona();
-            try(Cursor c=app.db.rawQuery("SELECT mine,body,stamp FROM (SELECT rowid AS seq,mine,body,stamp FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT 1000) ORDER BY seq",new String[]{key})){
-                while(c.moveToNext()){
-                    if(token!=generation)return;
-                    p.observe(c.getInt(0)!=0,c.getString(1),c.getLong(2));
-                }
-            }
+            Persona p=memory.read(key,name,()->token!=generation);
             lab.main.post(()->{if(token==generation){profile=p;app.publish();}});
         });
+    }
+    String signature(Persona p){
+        return ChatMemory.encoderKey(lab.embedding)+"guide2|"+lab.model+"|"+p.source+"|"+p.name;
+    }
+    boolean ready(Persona p){
+        return p!=null&&lab.engine!=0&&!lab.embedding.isEmpty()&&!p.manual.isEmpty()&&signature(p).equals(p.signature);
+    }
+    void modelChanged(){
+        if(profile!=null)profile.failure="";
+        app.publish();
+    }
+    void train(String key,Persona p){
+        if(p!=profile||!key.equals(app.id)||p==null||p.n==0||lab.engine==0||lab.embedding.isEmpty()
+            ||lab.state!=Lab.IDLE||ready(p)||!p.failure.isEmpty())return;
+        p.manual="";p.progress="学習の準備中";
+        lab.simulate(new Job(key,p));
     }
     void erase(){
         app.db.delete("ai_turns","room=?",new String[]{app.id});
@@ -50,7 +61,7 @@ final class Mirror {
         if(lab.job!=null&&lab.job.key.equals(key)&&lab.job.starter)lab.job.cancel();
     }
     void prepare(String key,Persona p){
-        if(!automatic(key)||p==null||p.n==0||lab.engine==0||lab.state!=Lab.IDLE&&lab.job==null)return;
+        if(!ready(p)||!automatic(key)||p==null||p.n==0||lab.engine==0||lab.state!=Lab.IDLE&&lab.job==null)return;
         if(lab.job!=null&&lab.job.starter&&!lab.job.cancelled&&lab.job.key.equals(key))return;
         for(Job j:lab.queue)if(j.key.equals(key))return;
         long last=System.currentTimeMillis();
@@ -77,19 +88,31 @@ final class Mirror {
         final String key,input;
         final Persona style;
         final long sent,seq;
-        final boolean starter,silent;
+        final boolean starter,silent,training;
+        final int revision=generation;
+        ChatMemory.Trained trained;
+        String trainKey;
+        volatile int found=-1;
+        Job(String key,Persona p){
+            this.key=key;style=p;trainKey=signature(p);input="";training=true;starter=silent=false;
+            sent=seq=-1;count=0;
+        }
+        boolean outdated(){return cancelled||generation!=revision;}
+        void progress(String message){
+            lab.main.post(()->{if(!outdated()&&lab.job==this){style.progress=message;app.publish();}});
+        }
         final int count;
         volatile boolean cancelled;
         void cancel(){cancelled=true;if(lab.state==Lab.RUNNING)lab.stopRun(lab.engine);}
         Job(String key,Persona p,long when){
-            this.key=key;style=p;sent=when;seq=-1;starter=true;silent=false;count=1;
+            this.key=key;style=p;training=false;sent=when;seq=-1;starter=true;silent=false;count=1;
             Calendar cal=Calendar.getInstance();cal.setTimeInMillis(when);
             int h=cal.get(Calendar.HOUR_OF_DAY);
             String period=h<5?"深夜":h<11?"朝":h<17?"昼":h<20?"夕方":"夜";
             input="しばらく会話が空いた"+period+"に、あなたから新しい話題で自然に声をかけて。短い一言だけ。前の返事の続きや催促、実際に起きた出来事や予定の断定、相手の個人情報は避けて。";
         }
         Job(String q){
-            key=app.id;style=profile;sent=System.currentTimeMillis();starter=false;
+            key=app.id;style=profile;training=false;sent=System.currentTimeMillis();starter=false;
             Conversation flow=timer.flow(key);
             StringBuilder combined=new StringBuilder(q);
             int depth=0;
@@ -104,7 +127,7 @@ final class Mirror {
                         depth++;
                         int state=c.getInt(3);
                         if(chain&&(state==2||state==3||age<=Conversation.BURST&&(state==4||state==5))){
-                            if(combined.length()<1100)combined.insert(0,c.getString(1)+"\n");
+                            if(combined.length()<1100)combined.insert(0,c.getString(1)+"||");
                         }else chain=false;
                     }
                 }
@@ -115,11 +138,16 @@ final class Mirror {
             }finally{app.db.endTransaction();}
             input=combined.toString();
             Random random=new Random();
-            silent=Conversation.kind(input)!=0&&random.nextDouble()<flow.stopChance(q,depth);
+            int kind=Conversation.kind(input);
+            silent=(kind==1||kind==2)&&random.nextDouble()<flow.stopChance(q,depth);
             count=silent?0:flow.count(random);
         }
         int infer(){
             if(cancelled)return 2;
+            if(training){
+                trained=memory.train(key,trainKey,style,lab,this::outdated,this::progress);
+                return trained==null?2:0;
+            }
             LinkedList<String[]> history=new LinkedList<>();
             try(Cursor c=app.db.rawQuery("SELECT q,reply,ok,kind FROM ai_turns WHERE room=? AND ok IN (1,4,5) AND sent>=? ORDER BY seq DESC LIMIT 12",new String[]{key,Long.toString(sent-Conversation.BREAK)})){
                 String q="",answer="";
@@ -127,26 +155,40 @@ final class Mirror {
                     if(c.getInt(2)==1){
                         if(!q.isEmpty())history.addFirst(new String[]{q,answer});
                         if(history.size()>=4){q="";break;}
-                        answer=c.getString(1)+(q.isEmpty()&&!answer.isEmpty()?"\n"+answer:"");
+                        answer=c.getString(1)+(q.isEmpty()&&!answer.isEmpty()?"||"+answer:"");
                         q=c.getInt(3)==1?"（会話の始まり）":c.getString(0);
                     }else if(!q.isEmpty()&&q.length()<800)q=c.getString(0)+"\n"+q;
                 }
                 if(!answer.isEmpty()&&history.size()<4)history.addFirst(new String[]{q,answer});
             }
-            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.jp,starter,count,history,prompt->{
+            List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,input,lab);
+            found=examples.size();
+            JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.jp,starter,history,examples,prompt->{
                 if(cancelled)return new JapaneseReply.Result(2,"",0);
-                lab.text="";lab.count=0;
-                int code=lab.run(lab.engine,prompt.getBytes(StandardCharsets.UTF_8),64,false,true);
-                return new JapaneseReply.Result(code,lab.text,lab.count);
+                return lab.decode(prompt,JapaneseReply.LIMIT,JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
             });
             lab.text=best.text;lab.count=best.tokens;
             return cancelled?2:best.code;
         }
         void finish(boolean ok){
             if(cancelled)return;
+            if(training){
+                if(outdated())return;
+                style.progress="";
+                if(ok&&trained!=null){
+                    style.signature=trainKey;style.manual=trained.guide;style.samples=trained.samples;
+                }else style.failure="学習できませんでした。モデルを確認して再試行してください。";
+                return;
+            }
+            if(!starter)style.hits=found;
             if(starter){
                 if(ok&&automatic(key)){
-                    timer.extra(key,lab.text.trim(),sent,1);
+                    long when=sent;
+                    List<String> parts=Conversation.split(lab.text.trim(),1);
+                    for(int i=0;i<parts.size();i++){
+                        if(i>0)when+=Conversation.bubbleDelay(parts.get(i));
+                        timer.extra(key,parts.get(i),when,1);
+                    }
                     timer.tick();
                 }
             }else{

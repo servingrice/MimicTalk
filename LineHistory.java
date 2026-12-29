@@ -9,7 +9,7 @@ final class LineHistory {
     static final int LIMIT=1000;
     static final Pattern DATE=Pattern.compile("^\\s*(\\d{4})[./年-](\\d{1,2})[./月-](\\d{1,2})日?\\s*(?:[（(]?[月火水木金土日](?:曜日|曜)?[）)]?|[（(]?[A-Za-z]{3,9}[）)]?)?\\s*$");
     static final Pattern TIME=Pattern.compile("^\\s*(?:(\\d{4})[./年-](\\d{1,2})[./月-](\\d{1,2})日?(?:[（(][月火水木金土日][）)])?\\s+)?(午前|午後|AM|PM)?\\s*(\\d{1,2})[:：](\\d{2})(?::(\\d{2}))? *(AM|PM)?[\\t 　]+(.+)$",Pattern.CASE_INSENSITIVE);
-    static final Pattern SKIP=Pattern.compile("(?i)^(?:\\[(?:スタンプ|写真|画像|動画|ビデオ|ファイル|ボイスメッセージ|位置情報|連絡先|アルバム|ノート|Sticker|Photo|Video|Voice message|File|Location|Contact)s?\\]|(?:☎\\s*)?(?:通話時間.*|通話をキャンセルしました|不在着信|応答なし)|(?:メッセージの)?送信を取り消しました|(?:写真|動画|スタンプ|ファイル)を送信しました)$");
+    static final Pattern SKIP=Pattern.compile("(?i)^(?:\\[(?:スタンプ|写真|画像|動画|ビデオ|ファイル|ボイスメッセージ|位置情報|連絡先|アルバム|ノート|Sticker|Photo|Video|Voice message|File|Location|Contact)s?\\]|(?:☎️?[\\s　]*)?(?:通話時間.*|通話をキャンセルしました|不在着信|応答なし)|(?:メッセージの)?送信を取り消しました|(?:写真|動画|スタンプ|ファイル)を送信しました)$");
     static final class Row {
         final String name,body;
         final long stamp;

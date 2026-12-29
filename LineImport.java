@@ -103,6 +103,7 @@ final class LineImport {
                     String key=save(app.db,file,self,other);
                     host.runOnUiThread(()->{
                         busy=false;if(!alive())return;
+                        if(key.equals(app.id))app.mirror.learn();
                         host.imported(key);
                     });
                 }catch(Exception e){host.runOnUiThread(()->{busy=false;error("保存できませんでした。履歴の内容と空き容量を確認してください。");});}
@@ -123,15 +124,21 @@ final class LineImport {
         long[] times=LineHistory.estimate(rows);
         db.beginTransaction();
         try{
+            boolean existing;
             try(Cursor c=db.rawQuery("SELECT 1 FROM rooms WHERE id=?",new String[]{key})){
-                if(c.moveToFirst()){db.setTransactionSuccessful();return key;}
+                existing=c.moveToFirst();
             }
-            db.execSQL("INSERT INTO rooms(id,code,owner,name,stamp) VALUES(?,?,0,?,?)",new Object[]{key,"LINE",peer,System.currentTimeMillis()});
-            try(SQLiteStatement insert=db.compileStatement("INSERT INTO msgs(room,mid,mine,body,stamp,delivered) VALUES(?,?,?,?,?,0)")){
+            if(!existing)db.execSQL("INSERT INTO rooms(id,code,owner,name,stamp) VALUES(?,?,0,?,?)",new Object[]{key,"LINE",peer,System.currentTimeMillis()});
+            try(SQLiteStatement insert=db.compileStatement("INSERT INTO msgs(room,mid,mine,body,stamp,delivered) VALUES(?,?,?,?,?,0)");
+                SQLiteStatement clock=db.compileStatement("INSERT OR IGNORE INTO line_clock VALUES(?,?,?)")){
                 for(int i=0;i<rows.size();i++){
                     LineHistory.Row row=rows.get(i);
-                    insert.bindString(1,key);insert.bindString(2,"line-"+i);insert.bindLong(3,row.name.equals(me)?1:0);
-                    insert.bindString(4,row.body);insert.bindLong(5,times[i]);insert.executeInsert();
+                    if(!existing){
+                        insert.bindString(1,key);insert.bindString(2,"line-"+i);insert.bindLong(3,row.name.equals(me)?1:0);
+                        insert.bindString(4,row.body);insert.bindLong(5,times[i]);insert.executeInsert();
+                    }
+                    // Reimport also restores original times for rooms made before line_clock.
+                    clock.bindString(1,key);clock.bindString(2,"line-"+i);clock.bindLong(3,row.stamp);clock.executeInsert();
                 }
             }
             db.setTransactionSuccessful();

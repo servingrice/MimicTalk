@@ -16,7 +16,7 @@ public class Talk extends LabScreen {
     MessengerApp a;
     LinearLayout root;
     TextView who,detail,autoInfo;
-    Button link,send;
+    Button link,send,setupAI;
     EditText draft;
     ListView feed;
     boolean room,visible,ai,prepareStart;
@@ -186,6 +186,12 @@ public class Talk extends LabScreen {
             });
             link.setBackground(bg(pale,12));link.setTextColor(purple);
             autoInfo=label(root,"",13,purple);
+            setupAI=button(row(root),"",false,v->{
+                if(lab.state!=Lab.IDLE)return;
+                if(lab.engine==0||lab.embedding.isEmpty())startActivity(new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                else if(a.mirror.profile!=null){a.mirror.profile.failure="";refreshAI();}
+            });
+            weight(setupAI);
         }else{
         if(a.imported()){
             link=button(bar,"AIへ",true,v->conversation(true));
@@ -213,7 +219,7 @@ public class Talk extends LabScreen {
         if(ai){
             send=button(compose,"AIに送信",true,v->{
                 String q=draft.getText().toString().trim();
-                if(!q.isEmpty()&&(lab.state==Lab.IDLE||lab.job!=null)&&lab.engine!=0&&a.mirror.profile!=null&&a.mirror.profile.n>0){
+                if(!q.isEmpty()&&canSend(a.mirror.profile)){
                     draft.setText("");a.mirror.send(q);
                 }
             });
@@ -247,18 +253,30 @@ public class Talk extends LabScreen {
         }
         display(data);
     }
+    boolean canSend(Persona p){
+        return a.mirror.ready(p)&&p.n>0&&(lab.state==Lab.IDLE||lab.job!=null&&!lab.job.training);
+    }
     void refreshAI(){
         Persona p=a.mirror.profile;
         autoInfo.setText((a.imported()?"LINE履歴  ·  端末内のみ  ·  AI発信 ":"本人には送信されません  ·  AI発信 ")+(a.mirror.automatic(a.id)?"ON":"OFF"));
-        if(visible&&prepareStart&&p!=null&&p.n>0&&lab.engine!=0&&lab.state==Lab.IDLE){
+        boolean ready=a.mirror.ready(p);
+        if(visible&&!ready&&p!=null&&p.n>0&&p.failure.isEmpty()&&lab.engine!=0&&!lab.embedding.isEmpty()&&lab.state==Lab.IDLE){
+            String key=a.id;
+            root.post(()->{if(visible&&room&&ai)a.mirror.train(key,p);});
+        }
+        if(visible&&prepareStart&&ready&&p.n>0&&lab.state==Lab.IDLE){
             prepareStart=false;
             String key=a.id;
             root.post(()->{if(visible&&room&&ai&&key.equals(a.id)&&lab.state==Lab.IDLE)a.mirror.prepare(key,p);});
         }
         who.setText(a.peer+" · AI");
-        String info=p==null?"学習中…":p.n==0?"本人からのメッセージを受信すると使えます":p.n+" 件を学習"+(p.n<5?"  ·  サンプル少なめ":"");
-        detail.setText(info+"\n"+(lab.engine==0?"ホームでモデルを選択":lab.title));
-        boolean enabled=(lab.state==Lab.IDLE||lab.job!=null)&&lab.engine!=0&&p!=null&&p.n>0;
+        String info=p==null?"履歴を確認中…":p.n==0?"本人の発言を待っています":ready?p.n+" 件を学習済み"
+            :!p.failure.isEmpty()?p.failure:!p.progress.isEmpty()?p.progress:"学習の準備中";
+        detail.setText(info+"\n"+(lab.engine==0?"生成用GGUFを選択":lab.embedding.isEmpty()?"Qwen3-Embedding が必要です":lab.title));
+        boolean retry=p!=null&&!p.failure.isEmpty();
+        setupAI.setVisibility(!ready&&(lab.engine==0||lab.embedding.isEmpty()||retry)&&lab.state==Lab.IDLE?View.VISIBLE:View.GONE);
+        setupAI.setText(lab.engine==0?"ホームで生成用モデルを選択":lab.embedding.isEmpty()?"ホームで検索用モデルを選択":"学習を再試行");
+        boolean enabled=canSend(p);
         send.setEnabled(enabled);send.setAlpha(enabled?1f:.4f);
         if(revision==a.mirror.timer.version)return;
         revision=a.mirror.timer.version;
@@ -329,5 +347,3 @@ public class Talk extends LabScreen {
         a.viewed(a.id,ids);
     }
 }
-
-
