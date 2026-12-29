@@ -66,6 +66,6 @@ git log --oneline -3
 
 p2p.ps1 は初回に Maven Central から ZXing Core 3.5.3 を取得し、ビルドごとに SHA-256 を照合します。ライセンスは assets/zxing-license.txt に同梱しています。InviteQrTest.java は端末上で合成画像を4方向に回転し、各招待形式と無関係なURLの拒否を検証します。実機2台ではカメラ許可と拒否、作成直後の表示、再表示、読み取り、参加前のキャンセル、手入力、既存のトークの再接続も確認してください。
 
-## Mimic Talk v5.0 の配布版
+## Mimic Talk v5.1 の配布版
 
-配布用IDは `io.github.servingrice.mimictalk`、Java と JNI の名前空間は `jp.local.probe` です。v4.9 と同じ署名で更新できます。v4.8 以前とは別アプリです。開発は従来どおり `./dev.ps1` を使います。配布時は両ABIのビルド後、署名用の環境変数 `MIMIC_KEYSTORE`（鍵ファイルのパス）と `MIMIC_STORE_PASS`（パスワード）をローカルで設定して `./p2p.ps1` を実行します。署名エイリアスは `mimic-talk`。鍵がない場合は自動生成せず停止します。署名鍵とパスワードはリポジトリに含めません。
+配布用IDは `io.github.servingrice.mimictalk`、Java と JNI の名前空間は `jp.local.probe` です。v4.9・v5.0 と同じ署名で更新できます。v4.8 以前とは別アプリです。開発は従来どおり `./dev.ps1` を使います。配布時は両ABIのビルド後、署名用の環境変数 `MIMIC_KEYSTORE`（鍵ファイルのパス）と `MIMIC_STORE_PASS`（パスワード）をローカルで設定して `./p2p.ps1` を実行します。署名エイリアスは `mimic-talk`。鍵がない場合は自動生成せず停止します。署名鍵とパスワードはリポジトリに含めません。

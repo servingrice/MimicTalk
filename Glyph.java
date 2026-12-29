@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Small line icons drawn on a 24-unit grid. */
 final class Glyph extends Drawable {
-    enum Kind { SEARCH, PROFILE, BACK, NEXT, MORE, NEW, QR, KEY, CHAT, PEOPLE, SPARK, SEND }
+    enum Kind { SEARCH, PROFILE, BACK, NEXT, MORE, NEW, QR, KEY, CHAT, PEOPLE, SEND }
     private final Kind kind;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int size;
@@ -22,11 +22,6 @@ final class Glyph extends Drawable {
         Path path=new Path();path.moveTo(xy[0],xy[1]);
         for(int i=2;i<xy.length;i+=2)path.lineTo(xy[i],xy[i+1]);
         c.drawPath(path,p);
-    }
-    private void star(Canvas c,float x,float y,float r){
-        Path s=new Path();s.moveTo(x,y-r);
-        s.quadTo(x,y,x+r,y);s.quadTo(x,y,x,y+r);s.quadTo(x,y,x-r,y);s.quadTo(x,y,x,y-r);
-        c.drawPath(s,p);
     }
     @Override public void draw(Canvas c){
         Rect b=getBounds();c.save();c.translate(b.left,b.top);c.scale(b.width()/24f,b.height()/24f);
@@ -61,8 +56,6 @@ final class Glyph extends Drawable {
                 c.drawCircle(9,7,3.5f,p);c.drawArc(13,3.5f,20,10.5f,-65,130,false,p);
                 c.drawArc(2,14,16,24,180,180,false,p);line(c,2,19,16,19);
                 line(c,18,14,21,16,22,19,20,19);break;
-            case SPARK:
-                p.setStyle(Paint.Style.FILL);star(c,15,14,9);star(c,5,8,4);star(c,12,3,2.5f);break;
             case SEND:p.setStrokeWidth(2.5f);line(c,4,12,12,4,20,12);line(c,12,4,12,21);break;
         }
         c.restore();

@@ -150,7 +150,7 @@ public class SettingsScreen extends LabScreen {
         model.setText(lab.model.isEmpty()&&idle?"モデル未選択":lab.title);
         boolean loaded=lab.engine!=0&&idle;
         GradientDrawable dot=bg(loaded?GREEN:idle?0xff9aa6b8:BLUE,8);dot.setSize(dp(8),dp(8));
-        status.setCompoundDrawablesWithIntrinsicBounds(dot,null,loaded?new Glyph(Glyph.Kind.SPARK,0xff82a9ed,dp(14)):null,null);
+        status.setCompoundDrawablesWithIntrinsicBounds(dot,null,null,null);
         status.setText("モデルを選択してください".equals(lab.status)?"セットアップ待ち":lab.status);info.setText(lab.meta);stats.setText(lab.metrics);stats.setVisibility(TextUtils.isEmpty(lab.metrics)?View.GONE:View.VISIBLE);
         card.setEnabled(idle);enable(bench,idle&&lab.engine!=0);enable(reset,idle&&!lab.chat.isEmpty());
         enable(send,idle||(live&&!lab.stop));entry.setEnabled(idle);

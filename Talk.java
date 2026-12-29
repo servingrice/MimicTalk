@@ -202,28 +202,15 @@ public class Talk extends LabScreen {
                 TextView badge=label(human,unread>99?"99+":""+unread,12,white);
                 badge.setBackground(bg(0xff006bac,18));pad(badge,9,3);
             }
-            LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);
-            human.addView(details,-2,dp(48));
-            TextView info=label(details,"詳細",13,muted);pad(info,6,0);
-            glyph(details,Glyph.Kind.NEXT,15,16,0xff9aa2ad);
-            details.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(name)
-                .setMessage("本人とのトーク\n"+(key.equals(a.id)&&a.live()?"接続中":"未接続")+"　未読 "+unread+"件")
-                .setPositiveButton("トークを開く",(d,i)->open(key))
-                .setNeutralButton("アイコンを設定",(d,i)->RoomIcon.edit(this,a,key))
-                .setNegativeButton("閉じる",null).show());
+            TextView go=label(human,"トークへ移動",13,muted);pad(go,6,0);
+            glyph(human,Glyph.Kind.NEXT,15,16,0xff9aa2ad);
             human.setOnClickListener(v->open(key));
         }
         divider(card);
         LinearLayout lower=row(card);pad(lower,15,7);lower.setMinimumHeight(dp(72));
         lower.setBackgroundColor(local?MINT:SKY);
-        LinearLayout description=col();lower.addView(description);weight(description);
-        TextView mimic=singleLineLabel(description,name+"のミミック",15);strong(mimic);pad(mimic,0,2);
+        TextView mimic=singleLineLabel(lower,name+"のミミック",15);weight(mimic);strong(mimic);
         mimic.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        LinearLayout status=row(description);
-        glyph(status,Glyph.Kind.SPARK,14,14,local?0xff5bbf9d:0xff77a4dc);
-        String state=lab.state==Lab.LOADING?"ローカルAI準備中":lab.engine==0?"モデル未選択":
-            lab.embedding.isEmpty()?"検索モデル未選択":"ローカルAI稼働中";
-        TextView hint=singleLineLabel(status,state,11);hint.setTextColor(muted);pad(hint,4,2);
         lower.setOnClickListener(v->showAI(key));
         LinearLayout control=col();control.setGravity(Gravity.END);lower.addView(control,-2,-2);
         TextView title=singleLineLabel(control,"ミミック発信",11);title.setTextColor(muted);pad(title,0,0);
@@ -452,8 +439,10 @@ public class Talk extends LabScreen {
         LinearLayout.LayoutParams chip=new LinearLayout.LayoutParams(-2,-2);
         chip.gravity=Gravity.CENTER_HORIZONTAL;chip.setMargins(dp(16),dp(15),dp(16),dp(4));detail.setLayoutParams(chip);
         detail.setBackground(bg(0xffebf2fb,22));detail.setGravity(Gravity.CENTER);
-        detail.setCompoundDrawablesWithIntrinsicBounds(new Glyph(ai?Glyph.Kind.SPARK:Glyph.Kind.PEOPLE,muted,dp(16)),null,null,null);
-        detail.setCompoundDrawablePadding(dp(6));
+        if(!ai){
+            detail.setCompoundDrawablesWithIntrinsicBounds(new Glyph(Glyph.Kind.PEOPLE,muted,dp(16)),null,null,null);
+            detail.setCompoundDrawablePadding(dp(6));
+        }
         detail.setOnClickListener(v->options());
         if(ai){
             setupAI=button(row(root),"",false,v->{
