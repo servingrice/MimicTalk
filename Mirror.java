@@ -19,12 +19,12 @@ final class Mirror {
         memory=new ChatMemory(a.db);
     }
     void learn(){
-        String key=app.id,name=app.peer;
+        String key=app.id,name=app.peer,user=app.imported()?"":app.name();
         int token=++generation;
         profile=null;
         worker.execute(()->{
             if(token!=generation)return;
-            Persona p=memory.read(key,name,()->token!=generation);
+            Persona p=memory.read(key,name,user,()->token!=generation);
             lab.main.post(()->{if(token==generation){profile=p;app.publish();}});
         });
     }

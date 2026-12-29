@@ -8,8 +8,6 @@ final class Persona {
     static final int WINDOW=50;
     static final String PICTO="[\\x{1F300}-\\x{1F3FA}\\x{1F400}-\\x{1FAFF}\\x{2600}-\\x{27BF}]\\uFE0F?[\\x{1F3FB}-\\x{1F3FF}]?";
     static final Pattern EMOJI=Pattern.compile(PICTO+"(?:\\u200D"+PICTO+")*");
-    static final List<String> FIRST=Arrays.asList("わたし","わたくし","あたし","私","俺","おれ","オレ","僕","ぼく","ボク","うち","ウチ","自分","ワイ");
-    static final List<String> SECOND=Arrays.asList("お前","おまえ","オマエ","あんた","あなた","君","きみ","キミ");
     static final Pattern LAUGH=Pattern.compile("(?:笑|草|(?<![a-zA-Z])[wｗ]+)(?=[笑草wｗ！!？?。〜ー…）)\\s]|"+PICTO+"|$)|ははは+|ふふ+");
     static final Pattern POLITE=Pattern.compile("です|ます|でした|ません|ください|でしょう|ございます");
     static final Pattern CARE=Pattern.compile("大丈夫|お疲れ|おつかれ|無理し|気をつけ|心配|休んで|お大事|応援|がんば|頑張|よかった|えらい|偉い|わかる|分かる|つらいね");
@@ -25,7 +23,22 @@ final class Persona {
     String source="",manual="",signature="",failure="",progress="";
     int samples,hits=-1,commas;
     Persona(){this("相手");}
-    Persona(String target){name=clip(clean(target),32);}
+    final AddressTerms terms;
+    static final class Overrides {
+        final String first,second;
+        Overrides(String a,String b){first=a;second=b;}
+    }
+    volatile Overrides edits=new Overrides("","");
+    Persona(String target){this(target,"",Collections.emptySet());}
+    Persona(String target,String user,Collection<String> nicknames){
+        name=clip(clean(target),32);
+        terms=new AddressTerms(target.equals("相手")?"":target,user,nicknames);
+    }
+    String autoFirst(){return top(first,1,2);}
+    String autoSecond(){return top(address,1,2);}
+    String firstPerson(){return edits.first.isEmpty()?autoFirst():edits.first;}
+    String secondPerson(){return edits.second.isEmpty()?autoSecond():edits.second;}
+    String guide(){return StyleGuide.rules(this,Arrays.asList(manual.split("。")));}
     static String clip(String s,int size){
         if(s.codePointCount(0,s.length())<=size)return s;
         return s.substring(0,s.offsetByCodePoints(0,size));
@@ -34,28 +47,6 @@ final class Persona {
         return SECRET.matcher(ChatFormat.escape(s)).replaceAll("…").replaceAll("\\s+"," ").trim();
     }
     static void add(Map<String,Integer> m,String k){m.put(k,m.getOrDefault(k,0)+1);}
-    // Japanese often has no spaces. Only a whole entry from the fixed vocabulary
-    // can be counted. Check particle/word boundaries, not a suffix like "くん".
-    static boolean separator(int c){return !Character.isLetterOrDigit(c);}
-    static boolean pronounAt(String text,int start,String word){
-        if(!text.startsWith(word,start))return false;
-        if(word.equals("うち")&&start>=2&&text.startsWith("その",start-2))return false;
-        int end=start+word.length();
-        if(start>0&&!separator(text.codePointBefore(start))&&"はがとにをもでのねよらけどてし".indexOf(text.charAt(start-1))<0)return false;
-        if(end==text.length()||separator(text.codePointAt(end)))return true;
-        if("はがをにへとでのもならかだやってさよねじゃ".indexOf(text.charAt(end))>=0)return true;
-        // A vocative can be followed directly by a noun, e.g. お前車で行くん.
-        return SECOND.contains(word)&&word.length()>1&&Character.UnicodeScript.of(text.codePointAt(end))==Character.UnicodeScript.HAN;
-    }
-    static void countWords(String text,List<String> candidates,Map<String,Integer> counts){
-        for(int i=0;i<text.length();){
-            int next=i+Character.charCount(text.codePointAt(i));
-            for(String word:candidates)if(pronounAt(text,i,word)){
-                add(counts,word);next=i+word.length();break;
-            }
-            i=next;
-        }
-    }
     int minimum(){return Math.max(1,(n+19)/20);}
     String frequent(Map<String,Integer> values){return top(values,minimum(),2);}
     void observe(boolean mine,String text){observe(mine,text,0);}
@@ -64,7 +55,7 @@ final class Persona {
         if(mine||LineHistory.SKIP.matcher(text.trim()).matches())return;
         String t=clean(text);
         if(t.isEmpty()||t.equals("…"))return;
-        countWords(t,FIRST,first);countWords(t,SECOND,address);
+        terms.count(t,first,address);
         if(t.contains("、"))commas++;
         Set<String> seen=new HashSet<>();
         Matcher smilesInText=LAUGH.matcher(t);
@@ -146,7 +137,7 @@ final class Persona {
     String report(){
         String result="本人の発言  "+n+" 件\n会話ペア  "+corpus.pairs().size()+" 組"+(hits<0?"":"　直近の検索 "+hits+" 件");
         if(n==0)return result;
-        result+="\n\n"+(manual.isEmpty()?progress:"口調マニュアル（"+samples+"件から作成）\n"+manual);
+        result+="\n\n"+(manual.isEmpty()?progress:"口調マニュアル（"+samples+"件から作成）\n"+guide());
         return result+"\n\n履歴の集計\n"+StyleGuide.facts(this)
             +"\n質問 "+pct(question)+"%　絵文字 "+rate(emoji)+"%　笑い "+rate(laugh)+"%\n気遣い "+pct(care)+"%　提案 "+pct(plan)+"%　感謝 "+pct(thanks)+"%"
             +"\n\n直近50通のうち相手の発言を集計。絵文字と笑い表現は5%以上の発言に現れるものだけを口調に反映します。AIとの会話は含みません。";
@@ -160,9 +151,6 @@ final class Persona {
         return result;
     }
     String prefix(ChatFormat format){
-        String role="「"+name+"」本人として自然な日本語で返信。本文だけ。丁寧な挨拶、長文解説、箇条書き、毎回の質問は禁止。連投は||。例は口調だけ参考にする。";
-        // Rebuild from measured fields and allowlisted observations, even for a cached guide.
-        String rules=StyleGuide.rules(this,Arrays.asList(manual.split("。")));
-        return format.system(StyleGuide.fit(role,rules));
+        return format.system(StyleGuide.system(this));
     }
 }

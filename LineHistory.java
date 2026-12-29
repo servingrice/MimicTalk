@@ -17,6 +17,12 @@ final class LineHistory {
         Row(String n,String b,long t,boolean m){name=n;body=b;stamp=t;minute=m;}
     }
     final LinkedHashMap<String,Integer> counts=new LinkedHashMap<>();
+    // Collect before the row buffer is capped. Only the selected two speakers contribute.
+    final Map<String,Map<String,Integer>> nicknames=new HashMap<>();
+    Set<String> nicknames(String me,String peer){
+        return AddressTerms.frequent(nicknames.getOrDefault(me,Collections.emptyMap()),
+            nicknames.getOrDefault(peer,Collections.emptyMap()));
+    }
     final ArrayDeque<Row> rows=new ArrayDeque<>();
     int skipped,chars;
     String author;
@@ -110,6 +116,7 @@ final class LineHistory {
         if(s.isEmpty()||SKIP.matcher(s).matches()||counts.size()>=500&&!counts.containsKey(name)){skipped++;return;}
         s=Persona.clip(s,2000);
         counts.put(name,counts.getOrDefault(name,0)+1);
+        AddressTerms.collect(nicknames.computeIfAbsent(name,k->new HashMap<>()),s);
         rows.addLast(new Row(name,s,stamp,minute));chars+=s.length();
         while(rows.size()>20000||chars>4000000)chars-=rows.removeFirst().body.length();
     }

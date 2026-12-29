@@ -32,19 +32,45 @@ final class StyleGuide {
         }
         return result.toString();
     }
+    static String system(Persona p){
+        String first=p.firstPerson(),second=p.secondPerson();
+        String who=first.isEmpty()?"一人称は基本省略":"自分は「"+first+"」（基本省略）";
+        String to=second.isEmpty()?"相手の名前は省略":"相手は必要な時だけ「"+second+"」と呼ぶ";
+        String tone=tone(p);
+        String punctuation=punctuation(p);
+        String icons=p.frequent(p.icons);
+        String emoji=icons.isEmpty()?"絵文字はほぼ使わない":"絵文字は"+icons;
+        String header="友達としてLINEで日本語の返信。"+who+"。"+to+"。"
+            +tone+"、1通"+p.average()+"文字前後。丁寧な挨拶・長文解説は禁止。本文のみ。連投は||。";
+        if(JapaneseReply.length(header+punctuation+"。"+emoji+"。")>MAX_RULES){
+            header="LINEの友達。"+(first.isEmpty()?"一人称は省略":"自分「"+first+"」基本省略")+"。"
+                +(second.isEmpty()?"呼びかけ省略":"必要時だけ相手を「"+second+"」と呼ぶ")+"。"
+                +tone+"、約"+p.average()+"文字。丁寧な挨拶・長文解説禁止。連投は||。";
+        }
+        if(JapaneseReply.length(header+punctuation+emoji)+2>MAX_RULES)emoji="絵文字は控えめ";
+        String extras=p.frequent(p.smiles).isEmpty()?"笑い表現はほぼ使わない":"笑いは"+p.frequent(p.smiles);
+        for(String rule:p.guide().split("。"))if(CHOICES.contains(rule))extras+="。"+rule;
+        return fit(header, punctuation+"。"+emoji+"。"+extras);
+    }
+    static String tone(Persona p){
+        return p.pct(p.polite)>=70?"基本は敬語":p.pct(p.polite)<=20?"基本タメ口":"敬語とタメ口を混ぜる";
+    }
+    static String punctuation(Persona p){
+        if(p.fullstop==0&&p.commas==0)return "句読点は使わない";
+        if(p.fullstop<p.minimum()&&p.commas<p.minimum())return "句読点は控えめ";
+        if(p.fullstop<p.minimum())return "句点はほぼ使わない";
+        return p.pct(p.fullstop)>=50?"文末に句点を打つ":"句読点は時々使う";
+    }
     static String rules(Persona p,List<String> observations){
         Set<String> out=new LinkedHashSet<>();
-        out.add(p.pct(p.polite)>=70?"基本は敬語":p.pct(p.polite)<=20?"基本タメ口":"敬語とタメ口を混ぜる");
-        String first=Persona.top(p.first,1,2),address=Persona.top(p.address,1,2);
+        out.add(tone(p));
+        String first=p.firstPerson(),address=p.secondPerson();
         if(!first.isEmpty())out.add("一人称は"+first);
         if(!address.isEmpty())out.add("相手は"+address+"と呼ぶ");
-        if(p.fullstop==0&&p.commas==0)out.add("句読点は使わない");
-        else if(p.fullstop<p.minimum()&&p.commas<p.minimum())out.add("句読点は控えめ");
-        else if(p.fullstop<p.minimum())out.add("句点はほぼ使わない");
-        else if(p.pct(p.fullstop)>=50)out.add("文末に句点を打つ");
+        out.add(punctuation(p));
         String icons=p.frequent(p.icons),smiles=p.frequent(p.smiles);
-        out.add(icons.isEmpty()?(p.emoji<p.minimum()?"絵文字はほぼ使わない":"絵文字は固定しない"):"絵文字は"+icons);
-        out.add(smiles.isEmpty()?(p.laugh<p.minimum()?"笑い表現はほぼ使わない":"笑い方は固定しない"):"笑いは"+smiles);
+        out.add(icons.isEmpty()?"絵文字はほぼ使わない":"絵文字は"+icons);
+        out.add(smiles.isEmpty()?"笑い表現はほぼ使わない":"笑いは"+smiles);
         if(p.n>0&&p.chars<=p.n*14)out.add("短く返す");
         int added=0;
         for(String rule:observations){

@@ -178,7 +178,7 @@ final class JapaneseReply {
         String head=style.prefix(format);
         int target=style.average();
         String size=count==0?"":"【返信形式】"+(count==1?"一言だけ。分割しない。":count+"通に分け、間を||で区切る。")
-            +"1通約"+target+"文字。本文のみ。\n";
+            +"\n";
         List<String> examples=new ArrayList<>();
         if(!starter)for(Retrieval.Pair ex:hits){
             if(examples.size()==Retrieval.TOP)break;

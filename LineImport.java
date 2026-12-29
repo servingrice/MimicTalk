@@ -129,6 +129,7 @@ final class LineImport {
                 existing=c.moveToFirst();
             }
             if(!existing)db.execSQL("INSERT INTO rooms(id,code,owner,name,stamp) VALUES(?,?,0,?,?)",new Object[]{key,"LINE",peer,System.currentTimeMillis()});
+            ChatMemory.importedNames(db,key,me,file.nicknames(me,peer));
             try(SQLiteStatement insert=db.compileStatement("INSERT INTO msgs(room,mid,mine,body,stamp,delivered) VALUES(?,?,?,?,?,0)");
                 SQLiteStatement clock=db.compileStatement("INSERT OR IGNORE INTO line_clock VALUES(?,?,?)")){
                 for(int i=0;i<rows.size();i++){

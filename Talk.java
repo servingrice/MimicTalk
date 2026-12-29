@@ -159,6 +159,58 @@ public class Talk extends LabScreen {
                     stash();drafts.remove(a.id+"true");drafts.remove(a.id+"false");a.remove();list();}).setNegativeButton("戻る",null).show();
         }).show();
     }
+    EditText termField(LinearLayout form,String title,String value,String automatic){
+        TextView caption=label(form,title,14,ink);
+        strong(caption);
+        EditText input=field(form,"自動で判定",value,64);
+        input.setId(View.generateViewId());caption.setLabelFor(input.getId());
+        input.setSingleLine();
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        label(form,"自動抽出　"+(automatic.isEmpty()?"該当なし（省略）":automatic),13,muted);
+        return input;
+    }
+    String editValue(EditText field,String automatic,String current){
+        String value=field.getText().toString().trim();
+        if(!AddressTerms.validEdit(value)){
+            field.setError("各10文字以内の呼び方を「・」区切りで2つまで入力してください");
+            field.requestFocus();return null;
+        }
+        return current.isEmpty()&&value.equals(automatic)?"":value;
+    }
+    void showStyle(Persona p){
+        String roomKey=a.id;
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout form=col();pad(form,20,10);scroll.addView(form);
+        form.setBackgroundColor(white);
+        label(form,"空欄で保存すると自動抽出に戻ります。2つ指定するときは「・」で区切ります。",13,muted);
+        EditText first=termField(form,"AIの自分の呼び方（一人称）",p.firstPerson(),p.autoFirst());
+        EditText second=termField(form,"ユーザーへの呼び方（二人称）",p.secondPerson(),p.autoSecond());
+        label(form,p.report()+"\n\n"+(a.imported()?"LINE履歴の既読と分内の秒数は推定です。\n\n":"")
+            +a.mirror.timer.flow(roomKey).report()+"\n\n"+a.mirror.timer.rhythm(roomKey).report(),14,ink);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("話し方と会話のリズム").setView(scroll)
+            .setNeutralButton(a.mirror.automatic(roomKey)?"AI発信をオフ":"AI発信をオン",null)
+            .setNegativeButton("閉じる",null).setPositiveButton("保存",null).create();
+        dialog.show();
+        dialog.getButton(-3).setOnClickListener(v->{
+            if(!roomKey.equals(a.id))return;
+            a.mirror.toggle();
+            dialog.getButton(-3).setText(a.mirror.automatic(roomKey)?"AI発信をオフ":"AI発信をオン");
+        });
+        dialog.getButton(-1).setOnClickListener(v->{
+            String one=editValue(first,p.autoFirst(),p.edits.first);
+            if(one==null)return;
+            String two=editValue(second,p.autoSecond(),p.edits.second);
+            if(two==null||!roomKey.equals(a.id))return;
+            try{
+                a.mirror.memory.saveNames(roomKey,one,two);
+            }catch(android.database.sqlite.SQLiteException e){
+                note("呼び方を保存できませんでした");return;
+            }
+            p.edits=new Persona.Overrides(one,two);
+            if(a.mirror.profile!=p)a.mirror.learn();
+            dialog.dismiss();note("呼び方を保存しました");
+        });
+    }
     void conversation(boolean simulate){
         stash();ai=simulate;prepareStart=ai;draftKey=a.id+ai;a.visible=a.aiVisible="";
         room=true;root.removeAllViews();revision=-1;
@@ -179,10 +231,7 @@ public class Talk extends LabScreen {
             bar.setBackground(bg(0xff31234e,16));detail.setTextColor(white);
             link=button(bar,"学習内容",false,v->{
                 Persona p=a.mirror.profile;
-                if(p!=null)new AlertDialog.Builder(this).setTitle("話し方と会話のリズム")
-                    .setMessage((a.imported()?"LINE履歴から集計。既読と分内の秒数は推定です。\n\n":"")+a.mirror.timer.flow(a.id).report()+"\n\n"+a.mirror.timer.rhythm(a.id).report()+"\n\n"+p.report())
-                    .setNeutralButton(a.mirror.automatic(a.id)?"AI発信をオフ":"AI発信をオン",(d,i)->a.mirror.toggle())
-                    .setPositiveButton("閉じる",null).show();
+                if(p!=null)showStyle(p);
             });
             link.setBackground(bg(pale,12));link.setTextColor(purple);
             autoInfo=label(root,"",13,purple);

@@ -12,6 +12,8 @@ final class ChatMemory {
     ChatMemory(SQLiteDatabase db){
         this.db=db;
         db.execSQL("CREATE TABLE IF NOT EXISTS line_clock(room TEXT,mid TEXT,original INTEGER,PRIMARY KEY(room,mid))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS voice_names(room TEXT PRIMARY KEY,display TEXT,nicks TEXT,first_term TEXT,second_term TEXT)");
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_names AFTER DELETE ON rooms BEGIN DELETE FROM voice_names WHERE room=OLD.id; END");
         db.execSQL("CREATE TABLE IF NOT EXISTS voice_profile(room TEXT PRIMARY KEY,signature TEXT,guide TEXT,samples INTEGER,entries INTEGER)");
         db.execSQL("CREATE TABLE IF NOT EXISTS voice_pairs(room TEXT,ord INTEGER,trigger_text TEXT,reply TEXT,vec BLOB,PRIMARY KEY(room,ord))");
         db.execSQL("CREATE TRIGGER IF NOT EXISTS forget_voice AFTER DELETE ON rooms BEGIN "
@@ -24,8 +26,46 @@ final class ChatMemory {
             c.moveToFirst();return c.getLong(0)+"/"+c.getLong(1)+"/"+c.getLong(2);
         }
     }
+    static void importedNames(SQLiteDatabase db,String room,String display,Set<String> nicknames){
+        db.execSQL("INSERT OR IGNORE INTO voice_names(room) VALUES(?)",new Object[]{room});
+        db.execSQL("UPDATE voice_names SET display=?,nicks=? WHERE room=?",new Object[]{display,String.join("\n",nicknames),room});
+    }
+    void saveNames(String room,String first,String second){
+        if(!AddressTerms.validEdit(first)||!AddressTerms.validEdit(second))throw new IllegalArgumentException();
+        db.beginTransaction();
+        try{
+            db.execSQL("INSERT OR IGNORE INTO voice_names(room) SELECT id FROM rooms WHERE id=?",new Object[]{room});
+            db.execSQL("UPDATE voice_names SET first_term=?,second_term=? WHERE room=?",new Object[]{first,second,room});
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
     Persona read(String room,String name,BooleanSupplier cancelled){
-        Persona p=new Persona(name);
+        return read(room,name,"",cancelled);
+    }
+    Persona read(String room,String name,String user,BooleanSupplier cancelled){
+        String first="",second="";
+        Set<String> nicknames=null;
+        try(Cursor c=db.rawQuery("SELECT display,nicks,first_term,second_term FROM voice_names WHERE room=?",new String[]{room})){
+            if(c.moveToFirst()){
+                if(!c.isNull(0))user=c.getString(0);
+                if(!c.isNull(1))nicknames=new HashSet<>(Arrays.asList(c.getString(1).split("\n")));
+                if(!c.isNull(2))first=c.getString(2);
+                if(!c.isNull(3))second=c.getString(3);
+            }
+        }
+        if(nicknames==null){
+            // Legacy imports lack sender metadata. Count only the stored human chat.
+            Map<String,Integer> counts=new HashMap<>();
+            try(Cursor c=db.rawQuery("SELECT body FROM msgs WHERE room=? AND (body LIKE '%ちゃん%' OR body LIKE '%くん%' OR body LIKE '%さん%' OR body LIKE '%っち%')",new String[]{room})){
+                while(c.moveToNext()){
+                    if(cancelled.getAsBoolean())return null;
+                    AddressTerms.collect(counts,c.getString(0));
+                }
+            }
+            nicknames=AddressTerms.frequent(counts,Collections.emptyMap());
+        }
+        Persona p=new Persona(name,user,nicknames);
+        p.edits=new Persona.Overrides(first,second);
         p.source=revision(room);
         String sql="SELECT mine,body,ts FROM (SELECT m.rowid AS seq,m.mine,m.body,COALESCE(t.original,m.stamp) AS ts "
             +"FROM msgs m LEFT JOIN line_clock t ON t.room=m.room AND t.mid=m.mid "

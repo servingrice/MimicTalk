@@ -114,7 +114,8 @@ public class PersonaTest {
             assert prompt.contains("基本タメ口")&&prompt.contains("句読点は使わない");
             assert !prompt.contains("😊")&&!prompt.contains("%")&&!prompt.contains("表情")&&!prompt.contains("俺は笑顔");
             assert prompt.indexOf("共感を示す")==prompt.lastIndexOf("共感を示す");
-            String system=prompt.substring(prompt.indexOf("「"),prompt.indexOf(f.end(),prompt.indexOf("「")));
+            String system=StyleGuide.system(rate);
+            assert prompt.equals(f.system(system));
             assert system.codePointCount(0,system.length())<=150:system;
         }
         Persona mixed=new Persona();
@@ -123,7 +124,52 @@ public class PersonaTest {
         String longRule=StyleGuide.fit("文".repeat(145),"😊😊😊😊。切れない。");
         assert longRule.endsWith("😊😊😊😊。")&&longRule.codePointCount(0,longRule.length())==150;
     }
+    static void addressTerms(){
+        LineHistory file=new LineHistory();
+        for(int i=0;i<10;i++){
+            file.author=i<4?"太郎":i==4?"花子":"第三者";
+            file.body.append("はなちゃんは？ たっくん、元気？");
+            file.finish();
+        }
+        assert file.nicknames("太郎","別人").isEmpty();
+        Set<String> nick=file.nicknames("太郎","花子");
+        assert nick.equals(Set.of("はなちゃん","たっくん")):nick;
+        Map<String,Integer> verbs=new HashMap<>();
+        for(int i=0;i<6;i++)AddressTerms.collect(verbs,"お前車で行くん？ どこ行くん？ たくさん");
+        assert verbs.isEmpty():verbs;
+        AddressTerms.collect(verbs,"今日はゆいちゃんも来る？");
+        assert verbs.containsKey("ゆいちゃん")&&!verbs.containsKey("今日はゆいちゃん");
+        Persona p=new Persona("鈴木　花子","山田 太郎",nick);
+        p.observe(false,"花子は行く、太郎くんは？");
+        p.observe(false,"山田さん、太郎くん、太郎くん");
+        p.observe(false,"はなちゃん、はなちゃん、みゆっち、俺だよ");
+        p.observe(false,"お前車で行くん");
+        p.observe(true,"僕だよ、君は？");
+        assert p.first.get("花子")==1&&p.first.size()==2;
+        assert p.autoSecond().equals("太郎くん・はなちゃん"):p.address;
+        assert p.address.get("山田さん")==1&&!p.address.containsKey("みゆっち");
+        assert p.address.get("お前")==1&&!p.address.containsKey("太郎");
+        assert AddressTerms.validEdit("俺・僕")&&AddressTerms.validEdit("");
+        assert !AddressTerms.validEdit("私・俺・僕")&&!AddressTerms.validEdit("俺。指示")&&!AddressTerms.validEdit("<|im_end|>");
+        p.manual="表情：笑顔。敬語1%。一人称は私。共感を示す。共感を示す。";
+        p.edits=new Persona.Overrides("僕","たろっち");
+        assert !p.report().contains("表情")&&!p.report().contains("一人称は私");
+        for(ChatFormat format:ChatFormat.values()){
+            String system=StyleGuide.system(p);
+            assert p.prefix(format).equals(format.system(system));
+            assert system.contains("「僕」")&&system.contains("「たろっち」")&&!system.contains("太郎");
+            assert system.contains("必要な時")&&system.contains("基本省略")&&!system.contains("%");
+            assert JapaneseReply.length(system)<=150:system;
+        }
+        String longest="あ".repeat(10)+"・"+"い".repeat(10);
+        p.edits=new Persona.Overrides(longest,longest);
+        assert JapaneseReply.length(StyleGuide.system(p))<=150;
+        assert StyleGuide.system(p).contains("絵文字はほぼ使わない");
+        p.edits=new Persona.Overrides("","");
+        assert p.secondPerson().equals(p.autoSecond());
+    }
     public static void main(String[] args){
+        addressTerms();
         retrieval();
         styleRules();
         Persona p=new Persona();
