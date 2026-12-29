@@ -84,7 +84,7 @@ public class Talk extends LabScreen {
         LinearLayout lineCard=col();items.addView(lineCard,-1,-2);pad(lineCard,13,9);lineCard.setBackground(bg(pale,16));
         LinearLayout importRow=row(lineCard);
         Button load=button(importRow,"LINEのトーク履歴を読み込む",true,v->importer.choose());weight(load);load.setBackground(bg(purple,14));
-        label(lineCard,"LINEの「トーク履歴を送信」から S24 Local Lab に直接共有できます。",13,purple);
+        label(lineCard,"LINEの「トーク履歴を送信」から Mimic Talk に直接共有できます。",13,purple);
         label(items,"",5,ink);strong(label(items,"最近のトーク",15,muted));
         try(Cursor q=a.db.rawQuery("SELECT id,name,owner,unread,(SELECT body FROM msgs WHERE room=rooms.id ORDER BY stamp DESC,rowid DESC LIMIT 1) FROM rooms ORDER BY stamp DESC",null)){
             if(q.getCount()==0)label(items,"まだトークがありません。招待コードは相手1人だけに渡してください。",15,muted);

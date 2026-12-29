@@ -17,7 +17,7 @@ public final class LineShare extends LabScreen {
         super.onCreate(state);
         LinearLayout page=col();page.setGravity(Gravity.CENTER);pad(page,24,20);
         page.setBackgroundColor(0xfff3f7f9);setContentView(page);
-        strong(label(page,"S24 Local Lab",16,teal));
+        strong(label(page,"Mimic Talk",16,teal));
         strong(label(page,"LINE履歴の取り込み",23,ink));
         status=label(page,"この端末で履歴を確認しています…",14,muted);
         importer=new LineImport(this);

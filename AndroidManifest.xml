@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.local.probe" android:versionCode="12" android:versionName="4.8">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.servingrice.mimictalk" android:versionCode="13" android:versionName="4.9">
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <uses-permission android:name="android.permission.CAMERA"/>
 <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -8,12 +8,12 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 <uses-permission android:name="android.permission.WAKE_LOCK"/>
-<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><application android:usesCleartextTraffic="true" android:name=".Lab" android:label="S24 Local Lab" android:allowBackup="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@drawable/ic">
-<activity android:name=".QrScan" android:exported="false" android:screenOrientation="portrait"/>
-<activity android:name=".Main" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/><application android:usesCleartextTraffic="true" android:name="jp.local.probe.Lab" android:label="Mimic Talk" android:allowBackup="false" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:icon="@drawable/ic">
+<activity android:name="jp.local.probe.QrScan" android:exported="false" android:screenOrientation="portrait"/>
+<activity android:name="jp.local.probe.Main" android:exported="true" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
-<activity android:name=".LineShare" android:exported="true" android:label="S24 Local Lab"
+<activity android:name="jp.local.probe.LineShare" android:exported="true" android:label="Mimic Talk"
  android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
  <intent-filter>
   <action android:name="android.intent.action.SEND"/>
@@ -24,9 +24,9 @@
   <data android:mimeType="application/octet-stream"/>
  </intent-filter>
 </activity>
-<service android:name=".MailJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
-<service android:name=".InferService" android:foregroundServiceType="specialUse" android:exported="false">
+<service android:name="jp.local.probe.MailJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+<service android:name="jp.local.probe.InferService" android:foregroundServiceType="specialUse" android:exported="false">
 <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-initiated local LLM inference only until the active response finishes, with notification cancellation."/>
-</service><activity android:name=".Talk" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:exported="false"/><service android:name=".PeerService" android:foregroundServiceType="specialUse" android:exported="false"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Maintain a user-started direct or encrypted relay text chat session with an ongoing disconnect control until the session ends."/></service><receiver android:name=".ReplyAlarm" android:exported="false">
+</service><activity android:name="jp.local.probe.Talk" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:exported="false"/><service android:name="jp.local.probe.PeerService" android:foregroundServiceType="specialUse" android:exported="false"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Maintain a user-started direct or encrypted relay text chat session with an ongoing disconnect control until the session ends."/></service><receiver android:name="jp.local.probe.ReplyAlarm" android:exported="false">
 <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
 </receiver></application></manifest>

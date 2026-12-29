@@ -36,5 +36,5 @@ try {
         & ./buildX.ps1
     }
     & ./p2p.ps1 -Development
-    Write-Host "Ready: $PSScriptRoot\Local-Lab-dev.apk"
+    Write-Host "Ready: $PSScriptRoot\Mimic-Talk-dev.apk"
 } finally { Pop-Location }

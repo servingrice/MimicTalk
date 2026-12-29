@@ -16,22 +16,22 @@ if (!(Test-Path zxing-core.jar)) {
 }
 if ((Get-FileHash zxing-core.jar -Algorithm SHA256).Hash -ne $qrHash) { throw 'ZXing SHA-256 mismatch' }
 Copy-Item llama/LICENSE assets/llama-license.txt
-$apk = 'Local-Lab-v4.8.apk'
-$keyStore = 'test.jks'
+$apk = 'Mimic-Talk-v4.9.apk'
+$keyStore = $env:MIMIC_KEYSTORE
+if (!$Development -and (!$keyStore -or !$env:MIMIC_STORE_PASS -or !(Test-Path -LiteralPath $keyStore))) {
+    throw 'Set MIMIC_KEYSTORE and MIMIC_STORE_PASS to sign a release, or use dev.ps1.'
+}
 $manifest = 'AndroidManifest.xml'
 if ($Development) {
-    $apk = 'Local-Lab-dev.apk'
+    $apk = 'Mimic-Talk-dev.apk'
     $keyStore = 'dev.jks'
     $manifest = 'classes48/dev-manifest.xml'
     [xml]$xml = Get-Content AndroidManifest.xml -Raw -Encoding utf8
     $ns = 'http://schemas.android.com/apk/res/android'
-    $pkg = $xml.manifest.package
-    $xml.manifest.package = "$pkg.dev"
+    $xml.manifest.package = 'jp.local.probe.dev'
     foreach ($node in $xml.SelectNodes('/manifest/application | /manifest/application/*')) {
-        $name = $node.GetAttribute('name', $ns)
-        if ($name.StartsWith('.')) { $null = $node.SetAttribute('name', $ns, "$pkg$name") }
-        if ($node.GetAttribute('label', $ns) -eq 'S24 Local Lab') {
-            $null = $node.SetAttribute('label', $ns, 'S24 Local Lab Dev')
+        if ($node.GetAttribute('label', $ns) -eq 'Mimic Talk') {
+            $null = $node.SetAttribute('label', $ns, 'Mimic Talk Dev')
         }
     }
     $xml.Save((Join-Path $PSScriptRoot $manifest))
@@ -50,13 +50,21 @@ jar uf base.apk -C dual classes.dex -C dual lib
 Assert-ProbeExit
 & "$bt\zipalign.exe" -f -P 16 4 base.apk aligned.apk
 Assert-ProbeExit
-if(!(Test-Path $keyStore)){
+if($Development -and !(Test-Path $keyStore)){
 keytool -genkeypair -alias probe -keystore $keyStore -storepass android -keypass android -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=S24 Local Test'
 Assert-ProbeExit
 }
-& "$bt\apksigner.bat" sign --ks $keyStore --ks-pass pass:android --out $apk aligned.apk
+$signing = if ($Development) { @('--ks-pass','pass:android') } else { @('--ks-key-alias','mimic-talk','--ks-pass','env:MIMIC_STORE_PASS') }
+& "$bt\apksigner.bat" sign --ks $keyStore @signing --out $apk aligned.apk
 Assert-ProbeExit
 & "$bt\apksigner.bat" verify --verbose $apk
 Assert-ProbeExit
+if (!$Development) {
+    $cert = & "$bt\apksigner.bat" verify --print-certs $apk
+    Assert-ProbeExit
+    if ($cert -notcontains 'Signer #1 certificate SHA-256 digest: 4da741533a3d77e55f8650aaee25331286f1a68292ff67c235fe2a8b0615f844') {
+        throw 'Unexpected Mimic Talk signing certificate'
+    }
+}
 & "$bt\aapt2.exe" dump badging $apk | Select-String 'package:|native-code|launchable-activity|permission'
 Assert-ProbeExit

@@ -50,7 +50,7 @@ public class InferService extends Service {
         NotificationManager m=getSystemService(NotificationManager.class);
         if(((Lab)getApplication()).job==null&&!cancelled&&m.areNotificationsEnabled()){
             try{
-                m.notify(42,notice(DONE,success?"回答が完成しました":"生成できませんでした","タップして S24 Local Lab で確認")
+                m.notify(42,notice(DONE,success?"回答が完成しました":"生成できませんでした","タップして Mimic Talk で確認")
                   .setAutoCancel(true).build());
             }catch(SecurityException ignored){}
         }

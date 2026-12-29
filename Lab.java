@@ -29,7 +29,7 @@ public class Lab extends Application {
     boolean stop;
     ChatFormat format=ChatFormat.QWEN;
     String status="モデルを選択してください",meta="端末内で処理  /  外部通信なし",metrics="初回応答  —      生成速度  —";
-    String model="",title="S24 Local Lab",draft="";
+    String model="",title="Mimic Talk",draft="";
     final ArrayList<String> chat=new ArrayList<>();
     final ArrayDeque<String> history=new ArrayDeque<>();
     Runnable observer;
@@ -143,7 +143,7 @@ public class Lab extends Application {
     void select(String uri){
         if(state!=IDLE)return;
         long old=engine;engine=0;model="";clear();state=LOADING;
-        String name=library.get(uri);title=uri.isEmpty()?"S24 Local Lab":shortName(name);
+        String name=library.get(uri);title=uri.isEmpty()?"Mimic Talk":shortName(name);
         status=uri.isEmpty()?"解放中…":"読み込み中…";
         meta=uri.isEmpty()?"端末内で処理  /  外部通信なし":name;publish();
         worker.execute(()->{

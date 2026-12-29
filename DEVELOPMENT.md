@@ -1,4 +1,4 @@
-# S24 Local Lab の開発を別の Windows PC で始める
+# Mimic Talk の開発を別の Windows PC で始める
 
 対象は Windows 10 / 11 x64。新しい PC では GitHub の main から開始します。Android Studio は SDK と Java のために使います。Gradle プロジェクトではありません。
 
@@ -34,15 +34,15 @@ AIトーク用のJNIを変更したため、初回は ./dev.ps1 で両方のABI�
 3. 履歴にある質問と別の話題をそれぞれ送り、返信後に「学習内容」の直近の検索件数を確認します。検索用は512トークンまでの末尾を使用し、最終トークンの埋め込みを取得します。コサイン類似度0.6以上の上位3件を候補にし、入力上限を超えたら古い会話、低い順位の例の順で減らします。
 4. 生成と検索は同じワーカーで順番に実行します。固定プロンプトと動的な会話の完全一致する先頭部分だけを再利用します。履歴とモデルの変更時にはマニュアルを再作成し、同じ検索モデルで作成済みの同じ発言のベクトルは再利用できます。保存先は相手別の voice_profile と voice_pairs、取り込み時刻は line_clock です。voice_names にユーザー表示名、あだ名候補、手動指定の2項目を保存します。取り込み直すときは手動指定を維持します。部屋の削除で4表の該当データも消えます。
 
-出力は Local-Lab-dev.apk。USBデバッグを許可した端末で試す場合は以下を実行します。
+出力は Mimic-Talk-dev.apk。USBデバッグを許可した端末で試す場合は以下を実行します。
 
 ~~~powershell
 . ./toolchain.ps1
 adb devices
-adb install -r ./Local-Lab-dev.apk
+adb install -r ./Mimic-Talk-dev.apk
 ~~~
 
-複数台ある場合は adb -s 端末ID install -r ./Local-Lab-dev.apk を使います。開発版 S24 Local Lab Dev は jp.local.probe.dev です。配布版の履歴、設定、モデルへのアクセス権は引き継ぎません。LINEの共有先でも Dev を選んでください。配布版の削除は不要です。dev.jks は再ビルドにも必要なローカルテスト鍵です。公開や配布には使わないでください。
+複数台ある場合は adb -s 端末ID install -r ./Mimic-Talk-dev.apk を使います。開発版 Mimic Talk Dev は jp.local.probe.dev です。配布版の履歴、設定、モデルへのアクセス権は引き継ぎません。LINEの共有先でも Dev を選んでください。配布版の削除は不要です。dev.jks は再ビルドにも必要なローカルテスト鍵です。公開や配布には使わないでください。
 
 RhythmTest は朝・昼・晩と開始・途中の6区分、東京とニューヨークの時刻境界、45分の区切り、連投、既読推定、記録不足時の参照順を検証します。端末では ReplyAlarm.Timer.rhythm と aiOpening を使い、直近50通の先頭が連投の途中の場合、LINEの元時刻と補間時刻が異なる場合、AIの返信が予約中の場合も確認します。
 
@@ -65,3 +65,7 @@ git log --oneline -3
 ## QR招待
 
 p2p.ps1 は初回に Maven Central から ZXing Core 3.5.3 を取得し、ビルドごとに SHA-256 を照合します。ライセンスは assets/zxing-license.txt に同梱しています。InviteQrTest.java は端末上で合成画像を4方向に回転し、各招待形式と無関係なURLの拒否を検証します。実機2台ではカメラ許可と拒否、作成直後の表示、再表示、読み取り、参加前のキャンセル、手入力、既存のトークの再接続も確認してください。
+
+## Mimic Talk v4.9 の配布版
+
+配布用IDは `io.github.servingrice.mimictalk`、Java と JNI の名前空間は `jp.local.probe` です。旧配布版とは別アプリです。開発は従来どおり `./dev.ps1` を使います。配布時は両ABIのビルド後、署名用の環境変数 `MIMIC_KEYSTORE`（鍵ファイルのパス）と `MIMIC_STORE_PASS`（パスワード）をローカルで設定して `./p2p.ps1` を実行します。署名エイリアスは `mimic-talk`。鍵がない場合は自動生成せず停止します。署名鍵とパスワードはリポジトリに含めません。

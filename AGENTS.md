@@ -1,4 +1,4 @@
-# S24 Local Lab の開発を引き継ぐときに
+# Mimic Talk の開発を引き継ぐときに
 
 このファイルはリポジトリ全体を対象とする。利用手順と通信の制約は [README.md](README.md)、Windows のセットアップは [DEVELOPMENT.md](DEVELOPMENT.md) を参照。以下は v4.8 時点の仕様と、その後に追加した開発環境の記録。変更時には実装、テスト、該当する説明を一緒に更新する。
 
@@ -7,7 +7,7 @@
 - リポジトリのルートで git status -sb と git log -3 --oneline を確認する。別PCの未公開作業やローカル変更を上書きしない。
 - Windows 10 / 11 x64、PowerShell 7 を使用する。Android Studio は SDK と JBR の導入用。ビルドは PowerShell、CMake、Android Build Tools で行う。
 - 初回は ./dev.ps1 -InstallSdk、環境と単体テストだけなら ./dev.ps1 -CheckOnly、通常は ./dev.ps1。初回成功後の Java・リソースのみの変更なら ./dev.ps1 -JavaOnly も使える。
-- 開発用は Local-Lab-dev.apk（jp.local.probe.dev）。配布版（jp.local.probe）と共存し、履歴とモデルのアクセス権は別。配布版を削除したり開発鍵で上書きしたりしない。
+- 開発用は Mimic-Talk-dev.apk（jp.local.probe.dev）。配布版（io.github.servingrice.mimictalk）と共存し、履歴とモデルのアクセス権は別。配布版を削除したり開発鍵で上書きしたりしない。
 
 ## 経緯
 
@@ -24,6 +24,7 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 | v4.6 | 会話の終了、AIからの話しかけ、双方の連投への対応 |
 | v4.7 | LINE のテキスト履歴から読み取り専用の履歴とAIトークを作成 |
 | v4.8 | LINE の「トーク履歴を送信」から Android の共有先として直接受け付ける |
+| v4.9 | Mimic Talk へ改名。新規署名・別アプリIDで旧版と共存。AI会話の改善、時間帯別の集計、QR招待 |
 
 ## 機能ごとの変更箇所と守る動作
 
