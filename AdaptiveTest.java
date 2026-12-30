@@ -3,7 +3,40 @@ package jp.local.probe;
 import java.util.*;
 
 public class AdaptiveTest {
+    static void standardJapanese(){
+        Persona casual=new Persona(),polite=new Persona();
+        for(int i=0;i<10;i++){
+            casual.observe(true,"ほんまに行くんやで");
+            casual.observe(false,"うん、行くよ");
+            polite.observe(false,"楽しみにしています。");
+        }
+        assert casual.dialect.marked==0&&casual.dialect.report(casual.n).contains("標準語");
+        assert StyleGuide.system(casual).contains("基本タメ口");
+        assert StyleGuide.system(polite).contains("基本は敬語");
+        assert StyleGuide.system(polite).contains("標準語");
+        Dialect.Choice voice=casual.dialect.choose(casual,"ほんま？",Collections.emptyList(),8,0);
+        assert voice.penalty("ほんまやで")>0&&voice.penalty("本当だよ")==0;
+        for(ChatFormat format:ChatFormat.values()){
+            for(boolean starter:new boolean[]{false,true}){
+                int[] tries={0};
+                JapaneseReply.Result result=JapaneseReply.generate(casual,"楽しみだね",format,starter,
+                    Collections.emptyList(),Collections.emptyList(),1,prompt->{
+                        assert prompt.startsWith(casual.prefix(format))&&prompt.contains("標準語");
+                        return new JapaneseReply.Result(0,tries[0]++==0?"楽しみやで":"楽しみだよ",5);
+                    });
+                assert tries[0]==2&&result.text.equals("楽しみだよ"):result.text;
+            }
+            int[] calls={0};
+            JapaneseReply.Result fallback=JapaneseReply.generate(casual,"行ける？",format,false,
+                Collections.emptyList(),Collections.emptyList(),1,prompt->{
+                    assert prompt.contains("標準語");
+                    return new JapaneseReply.Result(0,++calls[0]<3?"garbage":"行けるよ",5);
+                });
+            assert calls[0]==3&&fallback.text.equals("行けるよ");
+        }
+    }
     public static void main(String[] args){
+        standardJapanese();
         ComputePolicy light=new ComputePolicy(650000000L,6),large=new ComputePolicy(4500000000L,6);
         assert light.plan(60000,0,20,1).threads<6;
         assert light.plan(60000,0,20,1).rest>0;
@@ -32,6 +65,7 @@ public class AdaptiveTest {
         }
         assert p.dialect.area(p.n).contains("関西")&&p.dialect.marked==5;
         assert p.dialect.report(p.n).contains("5 / 20通");
+        assert !StyleGuide.system(p).contains("標準語")&&!p.dialect.report(p.n).contains("標準語");
         assert p.dialect.choose(p,"行ける？",Collections.emptyList(),1,0).term.isEmpty();
         Dialect.Choice suggest=p.dialect.choose(p,"行ける？",Collections.emptyList(),3,0);
         assert !suggest.term.isEmpty();
@@ -41,6 +75,7 @@ public class AdaptiveTest {
         Persona mixed=new Persona();
         for(int i=0;i<10;i++)mixed.observe(false,i%2==0?"ほんまやで":"ばってんよかばい");
         assert mixed.dialect.area(mixed.n).equals("判定保留");
+        assert StyleGuide.system(mixed).contains("標準語");
         assert mixed.dialect.choose(mixed,"元気？",Collections.emptyList(),8,0).term.isEmpty();
         Persona single=new Persona();
         for(int i=0;i<10;i++)single.observe(false,"そうなんだな");
@@ -49,6 +84,7 @@ public class AdaptiveTest {
         assert single.dialect.area(single.n).equals("判定保留");
         Persona unsure=new Persona();
         unsure.observe(true,"ほんまやで");unsure.observe(false,"せやねん");
+        assert StyleGuide.system(unsure).contains("標準語");
         assert unsure.dialect.marked==1&&unsure.dialect.area(1).equals("判定保留");
         assert unsure.dialect.choose(unsure,"元気？",Collections.emptyList(),8,0).term.isEmpty();
         assert unsure.inheritedTail().isEmpty();unsure.inherited=true;
@@ -67,6 +103,6 @@ public class AdaptiveTest {
         JapaneseReply.generate(unsure,"そうなの？",ChatFormat.QWEN,false,Collections.emptyList(),Collections.emptyList(),
             prompt->{seen.append(prompt);return new JapaneseReply.Result(0,"うんそうだよ",6);});
         assert seen.toString().contains("引き継いだ履歴");
-        System.out.println("PASS pacing, lifecycle policies, learning windows, dialect evidence and inherited roles");
+        System.out.println("PASS pacing, lifecycle policies, learning windows, dialect evidence, standard Japanese and inherited roles");
     }
 }

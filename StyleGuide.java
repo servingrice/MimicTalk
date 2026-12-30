@@ -36,7 +36,8 @@ final class StyleGuide {
         String first=p.firstPerson(),second=p.secondPerson();
         String who=first.isEmpty()?"一人称は基本省略":"自分は「"+first+"」（基本省略）";
         String to=second.isEmpty()?"相手の名前は省略":"相手は必要な時だけ「"+second+"」と呼ぶ";
-        String tone=tone(p);
+        // Keep the language in the fixed prefix, including compact prompts and retries.
+        String tone=(p.dialect.useStandard(p.n)?"標準語で返す。":"")+tone(p);
         String punctuation=punctuation(p);
         String icons=p.frequent(p.icons);
         String emoji=icons.isEmpty()?"絵文字はほぼ使わない":"絵文字は"+icons;

@@ -79,6 +79,18 @@ public final class DeviceFeaturesTest extends Activity {
         check(value(db,"SELECT count(*) FROM ai_turns WHERE room=? AND ok=1 AND seen=1 AND due>=opened",source)==1);
         app.mirror.erase();
         replies(app,source);
+        // Only the target's messages inside the selected window are evidence.
+        StringBuilder history=new StringBuilder("2026/04/11\n");
+        for(int i=0;i<20;i++){
+            String reply=i<10?(i%2==0?"ほんまに楽しみ":"行くで、明日やで"):(i%2==0?"うん、行くよ":"楽しみだね");
+            history.append(String.format(Locale.ROOT,"12:%02d\t自分\tほんまに行く？\n12:%02d\tミドリ\t%s\n",i*2,i*2+1,reply));
+        }
+        LineHistory sample=LineHistory.read(new ByteArrayInputStream(history.toString().getBytes(StandardCharsets.UTF_8)));
+        String room=LineImport.save(db,sample,"自分","ミドリ");
+        Persona recent=app.mirror.memory.read(room,"ミドリ","",20,()->false);
+        Persona full=app.mirror.memory.read(room,"ミドリ","",40,()->false);
+        check(recent.dialect.marked==0&&StyleGuide.system(recent).contains("標準語"));
+        check(full.dialect.area(full.n).contains("関西")&&!StyleGuide.system(full).contains("標準語"));
     }
     static void replies(MessengerApp app,String key){
         Lab lab=(Lab)app.ctx;
@@ -139,7 +151,7 @@ public final class DeviceFeaturesTest extends Activity {
         TextView out=new TextView(this);setContentView(out);
         try{
             test(MessengerApp.get(this));
-            Log.i("MTCheck",run+" PASS snapshots, roles, queue isolation, windows, timing, dialect and instant replies");out.setText("PASS");
+            Log.i("MTCheck",run+" PASS snapshots, roles, queue isolation, windows, timing, dialect, standard Japanese and instant replies");out.setText("PASS");
         }catch(Throwable error){Log.e("MTCheck",run+" FAIL",error);out.setText("FAIL");}
     }
 }

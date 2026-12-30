@@ -1,12 +1,16 @@
-# Mimic Talk 5.2
+# Mimic Talk 5.3
 
 Android 11 以降の arm64-v8a・x86_64 向け検証用APKです。AIモデルを登録しなくてもトークを利用できます。1対1のテキスト専用で、1通2,000文字まで、画面で開ける相手は1人です。登録済みの中継トークは裏でも同期します。
 
-[Mimic Talk v5.2 のリリース](https://github.com/servingrice/S24-Lab/releases/tag/v5.2)
+[Mimic Talk v5.3 のリリース](https://github.com/servingrice/S24-Lab/releases/tag/v5.3)
 
-**v4.9・v5.0・v5.1からの更新**　配布版のアプリIDと署名は同じです。現在の配布版を削除せず、v5.2のAPKを開いて更新してください。開発版（Mimic Talk Dev）とはデータを共有しません。
+**v4.9・v5.0・v5.1・v5.2からの更新**　配布版のアプリIDと署名は同じです。現在の配布版を削除せず、v5.3のAPKを開いて更新してください。開発版（Mimic Talk Dev）とはデータを共有しません。
 
 **S24 Local Lab（v4.8以前）をご利用の方へ**　Mimic Talk は新しいアプリID（`io.github.servingrice.mimictalk`）と署名でインストールされ、S24 Local Lab と共存します。履歴・招待・設定・モデルへのアクセス権は自動移行されません。旧版のデータが必要な間は旧版を削除せず、Mimic Talk でモデルを選び直し、新しいトークを作成してください。
+
+## v5.3 の変更点
+
+方言が見つからない場合や判定保留の場合、ミミックは標準語を基本に返信します。「学習内容」の「方言の傾向」で確認できます。敬語・タメ口、呼び方、文の長さはこれまで通り相手の話し方に合わせます。
 
 v5.1 では一覧の「詳細」を「トークへ移動」に変更し、本人との会話を直接開けるようにしました。ミミック欄の稼働表示と、AI関連の画面にあるキラキラの装飾を削除しました。
 
@@ -129,7 +133,7 @@ QRにはトークの秘密情報が含まれます。公開や第三者への転
 
 ## 中継を再起動しても同じトークを使う
 
-両方の端末に Mimic-Talk-v5.2.apk をインストールします。サーバー端末の Download に新版 signal_server.py を保存し、Termuxで以下を実行します。以前のサーバーとは異なるポートを使えます。
+両方の端末に Mimic-Talk-v5.3.apk をインストールします。サーバー端末の Download に新版 signal_server.py を保存し、Termuxで以下を実行します。以前のサーバーとは異なるポートを使えます。
 
 ```sh
 pkg update
@@ -152,7 +156,7 @@ python ~/local-lab/relay43.py --auto --port 8789
 
 ## 従来方式で別回線を利用する場合（--tunnel・自動検索なし）
 
-1. 両端に Mimic-Talk-v5.2.apk をインストールします。片方の端末に [Termux](https://github.com/termux/termux-app#installation) を用意し、新版 signal_server.py を内部ストレージの Download 直下に保存します。旧サーバーが同じポートを使用中なら先に Ctrl+C で終了します。
+1. 両端に Mimic-Talk-v5.3.apk をインストールします。片方の端末に [Termux](https://github.com/termux/termux-app#installation) を用意し、新版 signal_server.py を内部ストレージの Download 直下に保存します。旧サーバーが同じポートを使用中なら先に Ctrl+C で終了します。
 2. Termux で以下を実行します。ストレージの許可は初回のみ必要です。最後の行で外部から到達できる一時的な中継サービスが起動します。
 
 ```sh
@@ -178,7 +182,7 @@ python ~/signal_server.py --tunnel
 
 ## 同じWi-Fiで始める
 
-1. 2台とも Mimic-Talk-v5.2.apk をインストールします。v4.8以前のアプリとは別にインストールされます。「設定」でのAI会話はメモリ内だけのため、更新前に必要な内容を控えてください。
+1. 2台とも Mimic-Talk-v5.3.apk をインストールします。v4.8以前のアプリとは別にインストールされます。「設定」でのAI会話はメモリ内だけのため、更新前に必要な内容を控えてください。
 2. どちらか1台に Termux と signal_server.py を用意し、端末の内部ストレージの Download 直下にファイルを置きます。[Termux公式](https://github.com/termux/termux-app#installation)
 3. Termux で次のコマンドを1行ずつ実行します。ストレージへのアクセスを求められたら、ファイルをコピーするために許可します。Python 導入済みの場合は最初の2行を省略できます。
 

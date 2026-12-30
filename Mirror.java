@@ -181,7 +181,7 @@ final class Mirror {
             int kind=Conversation.kind(input);
             silent=!instant&&(kind==1||kind==2)&&random.nextDouble()<flow.stopChance(q,depth);
         }
-        Dialect.Choice dialect=new Dialect.Choice("",false);
+        Dialect.Choice dialect;
         int nextCount(List<Retrieval.Pair> examples){
             int replies=0,bursts=0,marked=0,seen=0;
             boolean extra=false;
@@ -222,7 +222,8 @@ final class Mirror {
             float[] query=starter?null:ChatMemory.vector(lab,input);
             List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,query);
             found=examples.size();
-            if(!starter)count=nextCount(examples);
+            if(starter)dialect=new Dialect.Choice("",style.dialect.useStandard(style.n));
+            else count=nextCount(examples);
             expected=Math.min(style.tokenBudget(count),Math.max(8,(style.average()+6)*count));
             JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,count,
                 starter?null:ChatMemory.judge(lab,query),dialect,prompt->{

@@ -16,7 +16,7 @@ if (!(Test-Path zxing-core.jar)) {
 }
 if ((Get-FileHash zxing-core.jar -Algorithm SHA256).Hash -ne $qrHash) { throw 'ZXing SHA-256 mismatch' }
 Copy-Item llama/LICENSE assets/llama-license.txt
-$apk = 'Mimic-Talk-v5.2.apk'
+$apk = 'Mimic-Talk-v5.3.apk'
 $keyStore = $env:MIMIC_KEYSTORE
 if (!$Development -and (!$keyStore -or !$env:MIMIC_STORE_PASS -or !(Test-Path -LiteralPath $keyStore))) {
     throw 'Set MIMIC_KEYSTORE and MIMIC_STORE_PASS to sign a release, or use dev.ps1.'
