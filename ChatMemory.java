@@ -43,6 +43,9 @@ final class ChatMemory {
         return read(room,name,"",cancelled);
     }
     Persona read(String room,String name,String user,BooleanSupplier cancelled){
+        return read(room,name,user,ComputePolicy.window(0),cancelled);
+    }
+    Persona read(String room,String name,String user,int window,BooleanSupplier cancelled){
         String first="",second="";
         Set<String> nicknames=null;
         try(Cursor c=db.rawQuery("SELECT display,nicks,first_term,second_term FROM voice_names WHERE room=?",new String[]{room})){
@@ -65,11 +68,13 @@ final class ChatMemory {
             nicknames=AddressTerms.frequent(counts,Collections.emptyMap());
         }
         Persona p=new Persona(name,user,nicknames);
+        p.window=ComputePolicy.window(window);
+        p.inherited=LineContinuation.has(db,room);
         p.edits=new Persona.Overrides(first,second);
         p.source=revision(room);
         String sql="SELECT mine,body,ts FROM (SELECT m.rowid AS seq,m.mine,m.body,COALESCE(t.original,m.stamp) AS ts "
             +"FROM msgs m LEFT JOIN line_clock t ON t.room=m.room AND t.mid=m.mid "
-            +"WHERE m.room=? ORDER BY m.rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq";
+            +"WHERE m.room=? ORDER BY m.rowid DESC LIMIT "+p.window+") ORDER BY seq";
         try(Cursor c=db.rawQuery(sql,new String[]{room})){
             while(c.moveToNext()){
                 if(cancelled.getAsBoolean())return null;

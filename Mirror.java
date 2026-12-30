@@ -20,19 +20,31 @@ final class Mirror {
     }
     void learn(){
         String key=app.id,name=app.peer,user=app.imported()?"":app.name();
-        int token=++generation;
+        int token=++generation,window=lab.window();
         profile=null;
         worker.execute(()->{
             if(token!=generation)return;
-            Persona p=memory.read(key,name,user,()->token!=generation);
-            lab.main.post(()->{if(token==generation){profile=p;app.publish();}});
+            Persona p=memory.read(key,name,user,window,()->token!=generation);
+            lab.main.post(()->{
+                if(token!=generation||p==null)return;
+                if(!p.signature.startsWith(guideKey(p))){p.manual="";p.samples=0;}
+                profile=p;app.publish();
+            });
         });
     }
+    void windowChanged(){
+        lab.queue.removeIf(j->j.training||j.starter);
+        if(lab.job!=null&&(lab.job.training||lab.job.starter))lab.job.cancel();
+        app.db.delete("ai_turns","kind=1 AND ok=3",null);
+        if(!app.id.isEmpty())learn();
+        timer.version++;timer.tick();app.publish();
+    }
+    String guideKey(Persona p){return ChatMemory.encoderKey(lab.embedding)+"guide7|"+p.window+"|";}
     String signature(Persona p){
-        return ChatMemory.encoderKey(lab.embedding)+"guide6|"+lab.model+"|"+p.source+"|"+p.name;
+        return guideKey(p)+lab.model+"|"+p.source+"|"+p.name;
     }
     boolean ready(Persona p){
-        return p!=null&&lab.engine!=0&&!lab.embedding.isEmpty()&&!p.manual.isEmpty()&&signature(p).equals(p.signature);
+        return p!=null&&p.window==lab.window()&&lab.engine!=0&&!lab.embedding.isEmpty()&&!p.manual.isEmpty()&&signature(p).equals(p.signature);
     }
     void modelChanged(){
         if(profile!=null)profile.failure="";
@@ -74,6 +86,12 @@ final class Mirror {
         Conversation flow=timer.flow(key);
         lab.simulate(new Job(key,p,flow.nextStart(last,new Random())));
     }
+    void expediteReplies(){
+        long now=System.currentTimeMillis();
+        if(lab.job!=null)lab.job.expedite(now);
+        for(Job j:lab.queue)j.expedite(now);
+        timer.expediteReplies(now);
+    }
     void send(String q){
         String key=app.id;
         cancelStarter(key);
@@ -101,12 +119,24 @@ final class Mirror {
         void progress(String message){
             lab.main.post(()->{if(!outdated()&&lab.job==this){style.progress=message;app.publish();}});
         }
+        volatile boolean instant;
+        void expedite(long now){
+            if(starter||training||cancelled)return;
+            readAt=Math.min(readAt,now);
+            instant=true;
+        }
         boolean opening;
+        long readAt,dueAt,deadline;
+        int expected,attempt;
+        void budget(long due){
+            dueAt=due;
+            deadline=android.os.SystemClock.elapsedRealtime()+Math.max(0,due-System.currentTimeMillis());
+        }
         int count;
         volatile boolean cancelled;
         void cancel(){cancelled=true;if(lab.state==Lab.RUNNING)lab.stopRun(lab.engine);}
         Job(String key,Persona p,long when){
-            this.key=key;style=p;training=false;sent=when;seq=-1;starter=true;silent=false;count=1;
+            this.key=key;style=p;training=false;sent=when;seq=-1;starter=true;silent=false;count=1;budget(when);
             Calendar cal=Calendar.getInstance();cal.setTimeInMillis(when);
             int h=cal.get(Calendar.HOUR_OF_DAY);
             String period=h<5?"深夜":h<11?"朝":h<17?"昼":h<20?"夕方":"夜";
@@ -114,7 +144,9 @@ final class Mirror {
         }
         Job(String q){
             key=app.id;style=profile;training=false;sent=System.currentTimeMillis();starter=false;
-            Conversation flow=timer.flow(key);
+            instant=lab.instantReplies();
+            Conversation flow=instant?null:timer.flow(key);
+            long collectUntil=instant?sent:sent+flow.collect();
             StringBuilder combined=new StringBuilder(q);
             int depth=0;
             app.db.beginTransaction();
@@ -133,27 +165,39 @@ final class Mirror {
                     }
                 }
                 app.db.execSQL("UPDATE ai_turns SET ok=4,reply='',opened=CASE WHEN opened=0 THEN ? ELSE MIN(opened,?) END,due=0 WHERE room=? AND kind=0 AND ok IN (2,3)",
-                    new Object[]{sent+flow.collect(),sent+flow.collect(),key});
-                opening=ReplyAlarm.Timer.aiOpening(app.db,key,sent);
-                seq=timer.enqueue(key,q,sent);
+                    new Object[]{collectUntil,collectUntil,key});
+                if(instant){
+                    readAt=sent;budget(sent);
+                }else{
+                    opening=ReplyAlarm.Timer.aiOpening(app.db,key,sent);
+                    long[] plan=timer.rhythm(key).plan(sent,sent,combined.length(),style.average(),0,0,opening,new Random());
+                    readAt=plan[0];budget(Math.max(collectUntil,plan[1]));
+                }
+                seq=timer.enqueue(key,q,sent,readAt,dueAt);
                 app.db.setTransactionSuccessful();
             }finally{app.db.endTransaction();}
-            input=combined.toString();
+            input=combined.toString();timer.tick();
             Random random=new Random();
             int kind=Conversation.kind(input);
-            silent=(kind==1||kind==2)&&random.nextDouble()<flow.stopChance(q,depth);
+            silent=!instant&&(kind==1||kind==2)&&random.nextDouble()<flow.stopChance(q,depth);
         }
+        Dialect.Choice dialect=new Dialect.Choice("",false);
         int nextCount(List<Retrieval.Pair> examples){
-            int replies=0,bursts=0;
+            int replies=0,bursts=0,marked=0,seen=0;
             boolean extra=false;
-            try(Cursor c=app.db.rawQuery("SELECT kind FROM ai_turns WHERE room=? AND ok=1 ORDER BY seq DESC LIMIT 150",new String[]{key})){
-                while(c.moveToNext()&&replies<Persona.WINDOW){
+            try(Cursor c=app.db.rawQuery("SELECT kind,reply FROM ai_turns WHERE room=? AND ok=1 ORDER BY seq DESC LIMIT "+(style.window*3),new String[]{key})){
+                while(c.moveToNext()&&replies<style.window){
                     int kind=c.getInt(0);
+                    if(seen<style.window){
+                        seen++;
+                        if(!Dialect.words(c.getString(1)).isEmpty())marked++;
+                    }
                     if(kind==2){extra=true;continue;}
                     if(kind==0){replies++;if(extra)bursts++;}
                     extra=false;
                 }
             }
+            dialect=style.dialect.choose(style,input,examples,seen,marked);
             return style.bubbles(input,examples,replies,bursts);
         }
         int infer(){
@@ -179,9 +223,11 @@ final class Mirror {
             List<Retrieval.Pair> examples=starter?Collections.emptyList():memory.search(key,style.signature,query);
             found=examples.size();
             if(!starter)count=nextCount(examples);
+            expected=Math.min(style.tokenBudget(count),Math.max(8,(style.average()+6)*count));
             JapaneseReply.Result best=JapaneseReply.generate(style,input,lab.format,starter,history,examples,count,
-                starter?null:ChatMemory.judge(lab,query),prompt->{
+                starter?null:ChatMemory.judge(lab,query),dialect,prompt->{
                 if(cancelled)return new JapaneseReply.Result(2,"",0);
+                attempt++;
                 return lab.decode(prompt,style.tokenBudget(count),JapaneseReply.TEMPERATURE,JapaneseReply.REPEAT_PENALTY);
             });
             lab.text=best.text;lab.count=best.tokens;

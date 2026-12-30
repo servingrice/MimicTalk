@@ -39,7 +39,7 @@ public class InferService extends Service {
             Notification n=builder.setOngoing(true).build();
             startForeground(41,n);started=true;
             lock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"S24Lab:reply");
-            lock.acquire(10*60*1000L);
+            lab.lifecycle.service=this;powerChanged();
         }catch(RuntimeException ex){
             unlock();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();lab.generate(null);return START_NOT_STICKY;
         }
@@ -56,6 +56,16 @@ public class InferService extends Service {
         }
         stopSelf();
     }
-    void unlock(){if(lock!=null&&lock.isHeld())lock.release();}
+    void powerChanged(){
+        if(lock==null)return;
+        if(((Lab)getApplication()).lifecycle.paused){
+            if(lock.isHeld())lock.release();
+        }else if(!lock.isHeld())lock.acquire(10*60*1000L);
+    }
+    void unlock(){
+        ComputeLifecycle policy=((Lab)getApplication()).lifecycle;
+        if(policy.service==this)policy.service=null;
+        if(lock!=null&&lock.isHeld())lock.release();
+    }
     @Override public void onDestroy(){unlock();super.onDestroy();}
 }

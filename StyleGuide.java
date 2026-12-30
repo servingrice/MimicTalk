@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Measured counts are for the UI. Only short, controlled writing rules go to chat. */
 final class StyleGuide {
-    static final int SAMPLE=Persona.WINDOW, LIMIT=96, MAX_RULES=150;
+    static final int LIMIT=96, MAX_RULES=150;
     static final float TEMPERATURE=.2f;
     static final List<String> CHOICES=Arrays.asList("結論から返す","短く相づちを打つ","相手を気遣う","提案を添える",
         "気軽に誘う","冗談を交える","感謝を伝える","共感を示す","話題を掘り下げる");
@@ -91,13 +91,13 @@ final class StyleGuide {
     }
     static List<String> samples(Persona p,List<Retrieval.Pair> pairs){
         List<String> rows=new ArrayList<>();
-        for(int i=Math.max(0,pairs.size()-SAMPLE);i<pairs.size();i++){
+        for(int i=Math.max(0,pairs.size()-p.window);i<pairs.size();i++){
             Retrieval.Pair pair=pairs.get(i);
             rows.add(JapaneseReply.tail(pair.trigger,32).replace('\n',' ')+" → "+Persona.clip(pair.reply,48));
         }
         if(rows.isEmpty()){
             for(Retrieval.Turn t:p.corpus.turns)if(!t.mine)rows.add("→ "+Persona.clip(t.text.toString(),48));
-            if(rows.size()>SAMPLE)rows=new ArrayList<>(rows.subList(rows.size()-SAMPLE,rows.size()));
+            if(rows.size()>p.window)rows=new ArrayList<>(rows.subList(rows.size()-p.window,rows.size()));
         }
         return rows;
     }

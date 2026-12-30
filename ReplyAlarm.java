@@ -33,13 +33,13 @@ public final class ReplyAlarm extends BroadcastReceiver {
                     db.execSQL("ALTER TABLE ai_turns ADD COLUMN kind INTEGER DEFAULT 0");
                     db.setVersion(46);
                 }
-                db.execSQL("UPDATE ai_turns SET ok=0,reply='生成が中断されました。もう一度送信してください。' WHERE ok=2");
+                db.execSQL("UPDATE ai_turns SET ok=0,reply='生成が中断されました。もう一度送信してください。',due=? WHERE ok=2",new Object[]{System.currentTimeMillis()});
                 db.setTransactionSuccessful();
             }finally{db.endTransaction();}
             lab.main.post(wake);
         }
         // Walk backwards over an outgoing burst. Older timestamps supply context
-        // only, so the first of the 50 sampled messages isn't always a new chat.
+        // only, so the first of the sampled messages isn't always a new chat.
         static boolean opening(Cursor previous,long sent){
             while(previous.moveToNext()){
                 long stamp=previous.getLong(1),gap=sent-stamp;
@@ -57,17 +57,17 @@ public final class ReplyAlarm extends BroadcastReceiver {
                 return opening(c,sent);
             }
         }
-        Rhythm rhythm(String key){return rhythm(db,key);}
-        static Rhythm rhythm(SQLiteDatabase db,String key){
+        Rhythm rhythm(String key){return rhythm(db,key,lab.window());}
+        static Rhythm rhythm(SQLiteDatabase db,String key,int window){
             Rhythm r=new Rhythm();
             String source=" FROM msgs m LEFT JOIN line_clock t ON t.room=m.room AND t.mid=m.mid WHERE m.room=?";
             String clock="COALESCE(t.original,m.stamp)";
             String sql="SELECT * FROM (SELECT m.rowid AS seq,m.mine,m.stamp,m.seen_at,length(m.body),"
-                +clock+source+" ORDER BY m.rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq";
+                +clock+source+" ORDER BY m.rowid DESC LIMIT "+window+") ORDER BY seq";
             try(Cursor c=db.rawQuery(sql,new String[]{key})){
                 while(c.moveToNext()){
                     boolean mine=c.getInt(1)==1;
-                    if(c.isFirst()&&mine&&c.getCount()==Persona.WINDOW){
+                    if(c.isFirst()&&mine&&c.getCount()==window){
                         try(Cursor prior=db.rawQuery("SELECT m.mine,"+clock+source+" AND m.rowid<? ORDER BY m.rowid DESC",
                                 new String[]{key,c.getString(0)})){
                             r.firstOpening=opening(prior,c.getLong(5));
@@ -78,14 +78,14 @@ public final class ReplyAlarm extends BroadcastReceiver {
             }
             return r;
         }
-        long enqueue(String key,String q,long sent){
+        long enqueue(String key,String q,long sent,long read,long due){
             ContentValues v=new ContentValues();v.put("room",key);v.put("q",q);v.put("sent",sent);v.put("reply","");v.put("ok",2);
-            version++;
+            v.put("opened",read);v.put("due",due);version++;
             return db.insertOrThrow("ai_turns",null,v);
         }
         Conversation flow(String key){
-            Conversation f=new Conversation();
-            try(Cursor c=db.rawQuery("SELECT mine,body,stamp FROM (SELECT rowid AS seq,mine,body,stamp FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT "+Persona.WINDOW+") ORDER BY seq",new String[]{key})){
+            int window=lab.window();Conversation f=new Conversation();
+            try(Cursor c=db.rawQuery("SELECT mine,body,stamp FROM (SELECT rowid AS seq,mine,body,stamp FROM msgs WHERE room=? ORDER BY rowid DESC LIMIT "+window+") ORDER BY seq",new String[]{key})){
                 while(c.moveToNext())f.observe(c.getInt(0)==1,c.getString(1),c.getLong(2));
             }
             return f;
@@ -93,14 +93,19 @@ public final class ReplyAlarm extends BroadcastReceiver {
         void extra(String room,String body,long due,int kind){
             db.execSQL("INSERT INTO ai_turns(room,q,reply,ok,sent,opened,due,seen,kind) VALUES(?,'',?,3,?,0,?,1,?)",new Object[]{room,body,due,due,kind});
         }
+        void expediteReplies(long now){
+            // Keep scheduled conversation starters (kind 1) independent of user replies.
+            // A follow-up bubble (kind 2) uses its release time as its sent time too.
+            db.execSQL("UPDATE ai_turns SET opened=MIN(opened,?),due=MIN(due,?),"+
+                "sent=CASE WHEN kind=2 THEN MIN(sent,?) ELSE sent END "+
+                "WHERE (kind=0 AND ok IN (2,3,4)) OR (kind=2 AND ok=3)",new Object[]{now,now,now});
+            tick();
+        }
         void finish(Mirror.Job job,boolean ok){
             long now=System.currentTimeMillis();
             if(ok){
-                Conversation flow=flow(job.key);
-                Random rng=new Random();
                 String body=job.silent?"":lab.text.trim();
-                long[] times=rhythm(job.key).plan(job.sent,now,job.input.length(),body.length(),0,0,job.opening,rng);
-                times[1]=Math.max(job.sent+flow.collect(),times[1]);
+                long[] times={job.readAt,job.instant?now:Math.max(now,job.dueAt)};
                 db.beginTransaction();
                 try{
                     if(job.silent){
@@ -110,7 +115,7 @@ public final class ReplyAlarm extends BroadcastReceiver {
                         db.execSQL("UPDATE ai_turns SET ok=3,reply=?,opened=?,due=? WHERE seq=? AND ok=2",new Object[]{parts.get(0),times[0],times[1],job.seq});
                         long when=times[1];
                         for(int i=1;i<parts.size();i++){
-                            when+=job.style.bubbleDelay(parts.get(i));
+                            if(!job.instant)when+=job.style.bubbleDelay(parts.get(i));
                             extra(job.key,parts.get(i),when,2);
                         }
                     }
@@ -127,11 +132,14 @@ public final class ReplyAlarm extends BroadcastReceiver {
             long now=System.currentTimeMillis(),next=Long.MAX_VALUE;
             Set<String> delivered=new HashSet<>();
             boolean changed=false;
-            try(Cursor c=db.rawQuery("SELECT seq,room,opened,due,seen,ok FROM ai_turns WHERE ok IN (3,4) ORDER BY seq",null)){
+            try(Cursor c=db.rawQuery("SELECT seq,room,opened,due,seen,ok FROM ai_turns WHERE ok IN (3,4) OR (ok=2 AND seen=0 AND opened>0) ORDER BY seq",null)){
                 while(c.moveToNext()){
                     long id=c.getLong(0),read=c.getLong(2),reply=c.getLong(3);
                     if(now<read&&c.getInt(4)==0){next=Math.min(next,read);continue;}
-                    if(c.getInt(5)==4){
+                    if(c.getInt(5)==2){
+                        db.execSQL("UPDATE ai_turns SET seen=1 WHERE seq=? AND ok=2",new Object[]{id});
+                        changed=true;
+                    }else if(c.getInt(5)==4){
                         db.execSQL("UPDATE ai_turns SET ok=5,seen=1 WHERE seq=?",new Object[]{id});
                         changed=true;
                     }else if(now>=reply){

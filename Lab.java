@@ -14,6 +14,25 @@ public class Lab extends Application {
     native long load(int fd,boolean embedding);
     native float[] embed(long h,byte[] text);
     native int run(long h,byte[] text,int limit,boolean fresh,float temperature,float repeatPenalty);
+    native void pauseCompute(boolean paused);
+    ComputeLifecycle lifecycle;
+    ComputePolicy costs;
+    int maxWorkers;
+    boolean instantReplies(){return prefs.getBoolean("instantReplies",false);}
+    void setInstantReplies(boolean enabled){
+        if(enabled==instantReplies())return;
+        prefs.edit().putBoolean("instantReplies",enabled).apply();
+        // Turning it off only affects new messages. Never delay an expedited reply again.
+        if(enabled)MessengerApp.get(this).mirror.expediteReplies();
+    }
+    int window(){return ComputePolicy.window(prefs.getInt("sampleWindow",60));}
+    void changeWindow(int value){
+        int n=ComputePolicy.window(value);
+        if(n==window())return;
+        prefs.edit().putInt("sampleWindow",n).apply();
+        MessengerApp app=MessengerApp.instance;
+        if(app!=null)app.mirror.windowChanged();
+    }
     native void release(long h);
     native void stopRun(long h);
     native void resetRun(long h);
@@ -40,6 +59,7 @@ public class Lab extends Application {
         embedding=prefs.getString("embedding","");
         for(Map.Entry<String,?> x:prefs.getAll().entrySet())if(x.getKey().startsWith("content://"))
             library.put(x.getKey(),(String)x.getValue());
+        lifecycle=new ComputeLifecycle(this);
         InferService.channels(this);
     }
     void restoreModel(){
@@ -111,6 +131,17 @@ public class Lab extends Application {
         }
         return searchEngine;
     }
+    // Called on the inference worker, once per actual llama.cpp batch.
+    void restartDecode(){text="";count=0;first=lastPost=0;}
+    int beforeBatch(int prompt,int generated){
+        if(job==null||job.training||job.instant||costs==null)return maxWorkers;
+        int expected=Math.max(3,job.expected-generated);
+        ComputePolicy.Pace pace=costs.plan(job.deadline-SystemClock.elapsedRealtime(),prompt,expected,job.attempt);
+        return pace.threads|(pace.rest<<8);
+    }
+    void batchDone(boolean prompt,int units,long elapsed,int workers){
+        if(costs!=null)costs.observe(prompt,units,elapsed,workers);
+    }
     JapaneseReply.Result decode(String prompt,int limit,float temperature,float penalty){
         text="";count=0;
         int code=run(engine,prompt.getBytes(StandardCharsets.UTF_8),limit,false,temperature,penalty);
@@ -168,6 +199,7 @@ public class Lab extends Application {
             main.post(()->{
                 state=IDLE;engine=got;revision++;
                 if(got!=0){
+                    maxWorkers=threads(got);costs=new ComputePolicy(bytes,maxWorkers);
                     model=uri;format=isGemma(got)?ChatFormat.GEMMA:isJP(got)?ChatFormat.LLM_JP:ChatFormat.QWEN;status="準備完了";
                     prefs.edit().putString("last",uri).apply();
                     meta=String.format(Locale.US,"%.2f GB    /    読込 %.2f 秒    /    CPU × %d",bytes/1e9,(SystemClock.elapsedRealtime()-time)/1000.0,threads(got));

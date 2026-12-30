@@ -34,6 +34,7 @@ final class MessengerApp {
         db.execSQL("CREATE TABLE IF NOT EXISTS room_icons (room TEXT PRIMARY KEY, image BLOB NOT NULL)");
         db.execSQL("CREATE TRIGGER IF NOT EXISTS remove_icon AFTER DELETE ON rooms BEGIN DELETE FROM room_icons WHERE room=OLD.id; END");
         db.execSQL("CREATE TABLE IF NOT EXISTS msgs (room TEXT, mid TEXT, mine INTEGER, body TEXT, stamp INTEGER, delivered INTEGER, PRIMARY KEY(room,mid,mine))");
+        LineContinuation.init(db);
         db.execSQL("CREATE INDEX IF NOT EXISTS byroom ON msgs(room,stamp)");mirror=new Mirror(this);delivery=new Delivery(this);
     }
     void publish(){if(update!=null)update.run();}

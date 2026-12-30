@@ -185,7 +185,7 @@ public class Talk extends LabScreen {
         person.setAutoSizeTextTypeUniformWithConfiguration(14,17,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         if(local){
             LinearLayout tag=col();tag.setGravity(Gravity.END);human.addView(tag,-2,-2);
-            TextView source=singleLineLabel(tag,"LINE履歴から作成",11);
+            TextView source=singleLineLabel(tag,key.startsWith(LineContinuation.PREFIX)?"引き継ぎ済み":"LINE履歴から作成",11);
             source.setMaxWidth(dp(112));source.setTextColor(0xff216d5a);source.setBackground(border(0xffe5fbf2,13,0xffb5e8d4));pad(source,8,3);
             tag.addView(new View(this),1,dp(4));
             TextView unavailable=singleLineLabel(tag,"トーク不可",11);unavailable.setTextColor(muted);
@@ -221,11 +221,22 @@ public class Talk extends LabScreen {
         control.setOnClickListener(v->toggle.performClick());
     }
 
+    void continueLine(String source){
+        String[] choices={"ミミックと続ける（端末内のみ）","本人を招待して新規トーク"};
+        new AlertDialog.Builder(this).setTitle("LINE履歴を引き継ぐ")
+            .setItems(choices,(d,i)->{
+                if(i==1){setup(true,null,source);return;}
+                try{showAI(LineContinuation.create(a,source,null));}
+                catch(Exception failure){note("履歴を引き継げませんでした");}
+            }).setNegativeButton("キャンセル",null).show();
+    }
     void setup(boolean host){setup(host,null);}
-    void setup(boolean host,String scanned){
+    void setup(boolean host,String scanned){setup(host,scanned,null);}
+    void setup(boolean host,String scanned,String source){
         ScrollView scroll=new ScrollView(this);
         LinearLayout form=col();scroll.addView(form);pad(form,21,12);
-        RoomIcon icon=new RoomIcon(this,form,null);
+        if(source!=null)label(form,"LINE履歴はこの端末にだけコピーします。招待相手に過去の履歴は届きません。参加後の新しい発言と表示名は相手に届きます。",14,ink);
+        RoomIcon icon=new RoomIcon(this,form,source==null?null:RoomIcon.read(a,source));
         label(form,"この端末の一覧と会話に表示する画像（任意）",12,muted);
         label(form,"自分の表示名",14,muted);
         EditText nick=field(form,"表示名",a.name(),24);nick.setSingleLine();
@@ -248,7 +259,7 @@ public class Talk extends LabScreen {
                 String input=scanned!=null?scanned:spec.getText().toString().trim();
                 String code=host?Wire.invite(input):Wire.verify(input);
                 boolean relay=code.startsWith("LAB42-")||code.substring(code.indexOf('#')+1).length()==65;
-                String key=a.add(code,host);icon.save(a,key);
+                String key=source==null?a.add(code,host):LineContinuation.create(a,source,code);icon.save(a,key);
                 a.pref.edit().putString("nick",name).putString("base",relay?"":code.split("#")[0]).apply();
                 dialog.dismiss();open(key,host);
             }catch(Exception e){if(scanned!=null){note("招待を確認できませんでした");return;}spec.setError(host?"URLまたはLAB42から始まるサーバー設定を確認してください":"招待コードを確認してください");}
@@ -348,7 +359,7 @@ public class Talk extends LabScreen {
     }
     void showTiming(LinearLayout form,Rhythm rhythm,boolean imported){
         strong(label(form,"\n送信からの時間（中央値）",16,ink));
-        label(form,"直近50通を送信時刻で分類。最初の発言と45分以上の空白後は「開始」、それ以外は「途中」です。1分以内の連投は先頭の区分を引き継ぎます。",13,muted);
+        label(form,"直近"+lab.window()+"通を送信時刻で分類。最初の発言と45分以上の空白後は「開始」、それ以外は「途中」です。1分以内の連投は先頭の区分を引き継ぎます。",13,muted);
         if(imported)label(form,"LINE履歴に既読時刻はありません。既読は返信時間の約1/4で推定し、同じ分の発言の秒数は補間しています。",13,muted);
         timingRow(form,"",null,imported);
         timingRow(form,"全体",rhythm.stats(null,false),imported);
@@ -369,6 +380,11 @@ public class Talk extends LabScreen {
         label(form,"空欄で保存すると自動抽出に戻ります。2つ指定するときは「・」で区切ります。",13,muted);
         EditText first=termField(form,"AIの自分の呼び方（一人称）",p.firstPerson(),p.autoFirst());
         EditText second=termField(form,"ユーザーへの呼び方（二人称）",p.secondPerson(),p.autoSecond());
+        if(p.n>0){
+            strong(label(form,"\n方言の傾向",16,ink));
+            label(form,p.dialect.report(p.n),14,ink);
+            label(form,"相手の文面に現れた語句を集計しています。出身地や発音は判定できません。",12,muted);
+        }
         showTiming(form,a.mirror.timer.rhythm(roomKey),a.imported());
         label(form,a.mirror.timer.flow(roomKey).report()+"\n\n"+p.report(),14,ink);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("話し方と会話のリズム").setView(scroll)
@@ -403,6 +419,7 @@ public class Talk extends LabScreen {
             if(!a.imported())actions.add(a.wire==null?"再接続":"切断");
         }
         if(a.owner&&!a.imported())actions.add("QRコードで招待");
+        if(a.imported())actions.add("履歴を引き継いで新規トーク");
         actions.add("トーク設定");
         new AlertDialog.Builder(this).setTitle(a.peer).setMessage(null)
             .setItems(actions.toArray(new String[0]),(d,i)->{
@@ -414,6 +431,7 @@ public class Talk extends LabScreen {
                     case "再接続":a.open(true);break;
                     case "切断":a.pause();break;
                     case "QRコードで招待":showInvite();break;
+                    case "履歴を引き継いで新規トーク":continueLine(a.id);break;
                     case "トーク設定":menu();break;
                     case "AI履歴を消去":
                         new AlertDialog.Builder(this).setMessage("この相手とのAI履歴だけを削除しますか？ 本人のトークと学習内容は残ります。")
@@ -463,6 +481,8 @@ public class Talk extends LabScreen {
         root.addView(feed,new LinearLayout.LayoutParams(-1,0,1));
         if(!ai&&a.imported()){
             draft=null;draftKey=null;send=null;
+            LinearLayout create=row(root);pad(create,16,4);
+            weight(button(create,"＋ 履歴を引き継いで新規トーク",true,v->continueLine(a.id)));
             divider(root);
             TextView readOnly=label(root,"読み取り専用  ·  LINEへの送信はできません",12,muted);
             readOnly.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));readOnly.setGravity(Gravity.CENTER);pad(readOnly,12,14);
@@ -507,10 +527,11 @@ public class Talk extends LabScreen {
         if(revision==a.rev)return;
         revision=a.rev;
         ArrayList<String[]> data=new ArrayList<>();
-        try(Cursor c=a.db.rawQuery("SELECT mine,body,stamp,delivered,mid FROM msgs WHERE room=? ORDER BY stamp,rowid",new String[]{a.id})){
+        try(Cursor c=a.db.rawQuery("SELECT mine,body,stamp,delivered,mid FROM msgs WHERE room=? AND delivered<>-1 ORDER BY stamp,rowid",new String[]{a.id})){
             SimpleDateFormat df=new SimpleDateFormat("M/d HH:mm",Locale.JAPAN);
             while(c.moveToNext())data.add(new String[]{c.getString(0),c.getString(1),df.format(new Date(c.getLong(2))),c.getString(3),c.getString(4)});
         }
+        LineContinuation.prepend(a.db,a.id,data);
         display(data);
     }
     boolean canSend(Persona p){
@@ -551,6 +572,7 @@ public class Talk extends LabScreen {
                 turns.add(new String[]{c.getString(0),c.getString(1),label});
             }
         }
+        LineContinuation.prepend(a.db,a.id,turns);
         display(turns);
     }
     void display(ArrayList<String[]> data){
@@ -576,7 +598,7 @@ public class Talk extends LabScreen {
                 TextView text=label(block,m[1],14,me?white:ink);text.setIncludeFontPadding(false);
                 text.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));text.setBackground(me?primary(12):outline(white,12));
                 shade(text,3,0xff62697d);text.setTextIsSelectable(true);pad(text,16,10);
-                TextView caption=label(block,m[2]+(!simulated&&!a.imported()&&me?(m[3].equals("5")?"  ·  既読":m[3].equals("1")?"  ·  配信済み":m[3].equals("2")?"  ·  送信待ち":m[3].equals("3")?"  ·  サーバー保管中":m[3].equals("4")?"  ·  配信確認期限切れ":"  ·  配信未確認"):""),10,0xff778398);caption.setGravity(me?Gravity.END:Gravity.START);
+                TextView caption=label(block,m[2]+(!simulated&&!a.imported()&&me&&!"-1".equals(m[3])?(m[3].equals("5")?"  ·  既読":m[3].equals("1")?"  ·  配信済み":m[3].equals("2")?"  ·  送信待ち":m[3].equals("3")?"  ·  サーバー保管中":m[3].equals("4")?"  ·  配信確認期限切れ":"  ·  配信未確認"):""),10,0xff778398);caption.setGravity(me?Gravity.END:Gravity.START);
                 // Read receipts depend on the visible message body, not its avatar.
                 line.setTag(text);
                 return line;

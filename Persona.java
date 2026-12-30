@@ -5,7 +5,8 @@ import java.text.Normalizer;
 
 /** A profile of one peer's messages. The preceding local turn is only a retrieval key. */
 final class Persona {
-    static final int WINDOW=50;
+    int window=ComputePolicy.window(0);
+    final Dialect dialect=new Dialect();
     static final String PICTO="[\\x{1F300}-\\x{1F3FA}\\x{1F400}-\\x{1FAFF}\\x{2600}-\\x{27BF}]\\uFE0F?[\\x{1F3FB}-\\x{1F3FF}]?";
     static final Pattern EMOJI=Pattern.compile(PICTO+"(?:\\u200D"+PICTO+")*");
     static final Pattern LAUGH=Pattern.compile("(?:笑|草|(?<![a-zA-Z])[wｗ]+)(?=[笑草wｗ！!？?。〜ー…）)\\s]|"+PICTO+"|$)|ははは+|ふふ+");
@@ -22,6 +23,17 @@ final class Persona {
     final String name;
     String source="",manual="",signature="",failure="",progress="";
     int samples,hits=-1,commas;
+    boolean inherited;
+    String inheritedTail(){
+        if(!inherited)return "";
+        StringBuilder text=new StringBuilder();
+        List<Retrieval.Turn> turns=corpus.turns;
+        for(int i=Math.max(0,turns.size()-6);i<turns.size();i++){
+            Retrieval.Turn t=turns.get(i);
+            text.append(t.mine?"相手：":"自分：").append(JapaneseReply.tail(t.text.toString(),70)).append('\n');
+        }
+        return "【引き継いだ履歴・参考のみ】\n"+text+"【今回の発言】\n";
+    }
     Persona(){this("相手");}
     final AddressTerms terms;
     static final class Overrides {
@@ -55,7 +67,7 @@ final class Persona {
         if(mine||LineHistory.SKIP.matcher(text.trim()).matches())return;
         String t=clean(text);
         if(t.isEmpty()||t.equals("…"))return;
-        terms.count(t,first,address);
+        terms.count(t,first,address);dialect.observe(t);
         if(t.contains("、"))commas++;
         Set<String> seen=new HashSet<>();
         Matcher smilesInText=LAUGH.matcher(t);
@@ -140,7 +152,7 @@ final class Persona {
         result+="\n\n"+(manual.isEmpty()?progress:"口調マニュアル（"+samples+"件から作成）\n"+guide());
         return result+"\n\n履歴の集計\n"+StyleGuide.facts(this)
             +"\n質問 "+pct(question)+"%　絵文字 "+rate(emoji)+"%　笑い "+rate(laugh)+"%\n気遣い "+pct(care)+"%　提案 "+pct(plan)+"%　感謝 "+pct(thanks)+"%"
-            +"\n\n直近50通のうち相手の発言を集計。絵文字と笑い表現は5%以上の発言に現れるものだけを口調に反映します。AIとの会話は含みません。";
+            +"\n\n直近"+window+"通のうち相手の発言を集計。絵文字と笑い表現は5%以上の発言に現れるものだけを口調に反映します。AIとの会話は含みません。";
     }
     static Set<String> grams(String text){
         String t=Normalizer.normalize(text,Normalizer.Form.NFKC).toLowerCase(Locale.ROOT)

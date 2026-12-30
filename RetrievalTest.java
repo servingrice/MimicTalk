@@ -25,7 +25,7 @@ public class RetrievalTest {
             many.observe(false,"ユウくん、ありがとう！",i*200000L+10000);
         }
         List<String> sample=StyleGuide.samples(many,many.corpus.pairs());
-        assert sample.size()==50&&sample.get(0).startsWith("おはよう128")&&sample.get(49).startsWith("おはよう177");
+        assert sample.size()==60&&sample.get(0).startsWith("おはよう118")&&sample.get(59).startsWith("おはよう177");
         int[] calls={0};
         many.manual=StyleGuide.create(many,sample,ChatFormat.QWEN,prompt->{
             calls[0]++;
@@ -61,7 +61,7 @@ public class RetrievalTest {
         assert !JapaneseReply.usable("好きな食べ物は？","おはよう！またね！");
         assert Conversation.bubbleDelay("")==500&&Conversation.bubbleDelay("あ".repeat(80))==1500;
         assert Conversation.bubbleDelay("はい")<Conversation.bubbleDelay("それもいいね");
-        assert Persona.WINDOW==50;
+        assert new Persona().window==60;
         Persona paced=new Persona();
         for(int i=0;i<10;i++){
             paced.observe(false,"今日はどうするの",i*180000L);

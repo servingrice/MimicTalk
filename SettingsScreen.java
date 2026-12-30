@@ -86,6 +86,39 @@ public class SettingsScreen extends LabScreen {
             else notificationPermission(lab,true);
         });
         notifications.setOnClickListener(v->notice.performClick());
+        LinearLayout compute=section(body);
+        strong(label(compute,"ミミックと端末内AI",15,ink));
+        LinearLayout quick=row(compute);
+        weight(label(quick,"即レスモード",13,ink));
+        CompoundButton instant=slider(false);
+        instant.setContentDescription("即レスモード");
+        instant.setChecked(lab.instantReplies());
+        quick.addView(instant,dp(48),dp(48));
+        instant.setOnCheckedChangeListener((v,checked)->lab.setInstantReplies(checked));
+        quick.setOnClickListener(v->instant.performClick());
+        label(compute,"すべてのミミックが生成完了後すぐに返信します。オンにすると、表示待ちの返信もすぐに届きます。",12,muted);
+        divider(compute);
+        TextView mode=preference(compute,"バックグラウンド計算",ComputePolicy.MODES[lab.lifecycle.mode()]);
+        mode.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("バックグラウンド計算")
+            .setSingleChoiceItems(ComputePolicy.MODES,lab.lifecycle.mode(),(d,index)->{
+                lab.lifecycle.set(index);mode.setText(ComputePolicy.MODES[index]+"  ▾");d.dismiss();
+            }).setNegativeButton("閉じる",null).show());
+        label(compute,"オフの間は画面消灯時や他のアプリの使用中に計算を止め、戻ると再開します。",12,muted);
+        divider(compute);
+        TextView size=preference(compute,"学習する履歴",lab.window()+"通");
+        size.setOnClickListener(v->{
+            String[] choices=new String[ComputePolicy.WINDOWS.length];
+            int selected=0;
+            for(int i=0;i<choices.length;i++){
+                choices[i]=ComputePolicy.WINDOWS[i]+"通";
+                if(ComputePolicy.WINDOWS[i]==lab.window())selected=i;
+            }
+            new AlertDialog.Builder(this).setTitle("学習する履歴")
+                .setSingleChoiceItems(choices,selected,(d,index)->{
+                    lab.changeWindow(ComputePolicy.WINDOWS[index]);size.setText(choices[index]+"  ▾");d.dismiss();
+                }).setNegativeButton("閉じる",null).show();
+        });
+        label(compute,"全トーク共通。双方の直近の発言を使います。変更後はミミックを開くと再学習します。",12,muted);
         LinearLayout tests=section(body);pad(tests,15,14);
         strong(label(tests,"文章生成テスト",15,ink));
         LinearLayout r=box(tests,true);r.setClipChildren(false);
@@ -120,6 +153,16 @@ public class SettingsScreen extends LabScreen {
         panel(section,white,16,5);pad(section,15,10);
         ((LinearLayout.LayoutParams)section.getLayoutParams()).topMargin=dp(16);
         return section;
+    }
+    TextView preference(LinearLayout parent,String title,String current){
+        LinearLayout line=row(parent);line.setMinimumHeight(dp(48));
+        TextView key=label(line,title,13,ink);weight(key);
+        TextView value=label(line,current+"  ▾",13,accent);
+        value.setLayoutParams(new LinearLayout.LayoutParams(-2,-2));
+        value.setMaxWidth(dp(145));value.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        value.setMinHeight(dp(46));pad(value,6,4);
+        line.setOnClickListener(v->value.performClick());
+        return value;
     }
     void showNotice(){
         NotificationManager m=getSystemService(NotificationManager.class);
@@ -161,7 +204,7 @@ public class SettingsScreen extends LabScreen {
                 if(lab.state==Lab.LOADING){label(chat,"モデルを準備しています…",14,muted);}else if(lab.engine==0){
 
                     label(chat,"「選択」から生成用のGGUFを追加してください。複数のモデルをまとめて登録できます。",13,muted);
-                }else label(chat,"回答は端末内で生成します。別のアプリに移っても生成を続けます。会話は保存しません。",13,muted);
+                }else label(chat,"回答は端末内で生成します。テストの会話は保存しません。",13,muted);
             }
             for(int i=0;i<lab.chat.size();i++)answer=bubble(lab.chat.get(i),i%2==0);
             if(!lab.chat.isEmpty())bottom();

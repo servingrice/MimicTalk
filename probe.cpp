@@ -5,12 +5,33 @@
 #include <atomic>
 #include <sys/stat.h>
 #include <sched.h>
+#include <mutex>
+#include <condition_variable>
+#include <chrono>
 using namespace std;
+// Lab owns a single serial inference worker for both models. Never wait
+// inside ggml's abort callback: other pool members would spin at its barrier.
+namespace {
+    mutex gate;
+    condition_variable changed;
+    atomic<bool> blocked{false}, stopped{false};
+    void signal(atomic<bool>& flag,bool value){
+        {lock_guard<mutex> guard(gate);flag=value;}
+        changed.notify_all();
+    }
+    bool permit(int rest=0){
+        unique_lock<mutex> lock(gate);
+        if(rest>0)changed.wait_for(lock,chrono::milliseconds(rest),[]{return blocked||stopped;});
+        changed.wait(lock,[]{return !blocked||stopped;});
+        return !stopped;
+    }
+    constexpr int RETRY=-9;
+}
 struct Engine {
     llama_model *model=nullptr;
     llama_context *ctx=nullptr;
     ggml_threadpool_t pool=nullptr;
-    atomic<bool> cancel{false};
+    atomic<bool> interrupted{false};
     Paging paging;
     vector<llama_token> cached;
     bool jp=false,gemma=false; int threads=6; cpu_set_t originalMask{}; bool pinned=false;
@@ -26,7 +47,7 @@ struct Engine {
     }
     int append(llama_token* p,int n){
         if(llama_decode(ctx,llama_batch_get_one(p,n))){
-            reset();return cancel?2:-2;
+            reset();return stopped?2:interrupted?RETRY:-2;
         }
         cached.insert(cached.end(),p,p+n);
         return 0;
@@ -34,8 +55,9 @@ struct Engine {
 };
 #define API(ret,name) extern "C" JNIEXPORT ret JNICALL Java_jp_local_probe_Lab_##name
 API(void,release)(JNIEnv*,jobject,jlong ptr){delete (Engine*)ptr;}
-API(void,stopRun)(JNIEnv*,jobject,jlong ptr){((Engine*)ptr)->cancel=true;}
-API(void,resetRun)(JNIEnv*,jobject,jlong ptr){((Engine*)ptr)->cancel=false;}
+API(void,stopRun)(JNIEnv*,jobject,jlong ptr){signal(stopped,true);}
+API(void,resetRun)(JNIEnv*,jobject,jlong ptr){signal(stopped,false);}
+API(void,pauseCompute)(JNIEnv*,jobject,jboolean pause){signal(blocked,pause);}
 API(jint,threads)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->threads;}
 API(jboolean,isJP)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->jp;}
 API(jboolean,isGemma)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->gemma;}
@@ -76,7 +98,10 @@ API(jlong,load)(JNIEnv*,jobject,jint fd,jboolean embedding){
             // On large GGUFs, prefetch the next layers and retain the hot tail.
             e->paging.init(e->model);c.cb_eval=Paging::eval;c.cb_eval_user_data=&e->paging;
         }
-        c.abort_callback=[](void* p){return ((Engine*)p)->cancel.load(memory_order_relaxed);};
+        c.abort_callback=[](void* p){
+            if(blocked){((Engine*)p)->interrupted=true;return true;}
+            return stopped.load();
+        };
         c.abort_callback_data=e.get();
         e->ctx=llama_init_from_model(e->model,c);
         if(!e->ctx)return 0;
@@ -87,7 +112,7 @@ API(jlong,load)(JNIEnv*,jobject,jint fd,jboolean embedding){
             bool ok=true;for(int i=2;i<8;i++)ok&=CPU_ISSET(i,&mask);
             if(ok && e->threads==6){e->originalMask=mask;e->pinned=true;for(int i=2;i<8;i++)tp.cpumask[i]=true;tp.strict_cpu=true;}
         }
-        tp.poll=e->jp?5:25;
+        tp.poll=0; // Sleep rather than spin between paced tokens.
         e->pool=ggml_threadpool_new(&tp);
         if(e->pool)llama_attach_threadpool(e->ctx,e->pool,nullptr);
         return (jlong)e.release();
@@ -106,8 +131,13 @@ API(jfloatArray,embed)(JNIEnv* j,jobject,jlong ptr,jbyteArray input){
         if(n<=0)return nullptr;
         if(tokens[n-1]!=llama_vocab_eos(vocab))tokens[n++]=llama_vocab_eos(vocab);
         const int length=min(n,(int)llama_n_ctx(e->ctx));
-        e->reset();
-        if(llama_decode(e->ctx,llama_batch_get_one(tokens.data()+n-length,length)))return nullptr;
+        for(;;){
+            if(!permit())return nullptr;
+            e->interrupted=false;
+            e->reset();
+            if(!llama_decode(e->ctx,llama_batch_get_one(tokens.data()+n-length,length)))break;
+            if(!e->interrupted||stopped)return nullptr;
+        }
         const float* values=llama_get_embeddings_seq(e->ctx,0);
         if(!values)return nullptr;
         int dim=llama_model_n_embd_out(e->model);
@@ -116,14 +146,30 @@ API(jfloatArray,embed)(JNIEnv* j,jobject,jlong ptr,jbyteArray input){
         return result;
     }catch(...){return nullptr;}
 }
-API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh,jfloat temperature,jfloat penalty){
+static jint attempt(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh,jfloat temperature,jfloat penalty){
     auto e=(Engine*)ptr;
     try{
         auto v=llama_model_get_vocab(e->model);
         auto ctx=e->ctx;
         auto cls=j->GetObjectClass(self);
         auto emit=j->GetMethodID(cls,"emit","([BI)V");
-        if(!emit)return -2;
+        auto pace=j->GetMethodID(cls,"beforeBatch","(II)I");
+        auto measure=j->GetMethodID(cls,"batchDone","(ZIJI)V");
+        if(!emit||!pace||!measure)return -2;
+        e->interrupted=false;
+        auto compute=[&](llama_token* data,int len,int pending,int generated)->int{
+            if(!permit())return 2;
+            int spec=j->CallIntMethod(self,pace,pending,generated);
+            if(j->ExceptionCheck())return -2;
+            if(!permit(spec>>8))return 2;
+            int workers=std::clamp(spec&255,1,e->threads);
+            llama_set_n_threads(ctx,workers,workers);
+            auto start=chrono::steady_clock::now();
+            int result=e->append(data,len);
+            auto ms=chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now()-start).count();
+            if(!result)j->CallVoidMethod(self,measure,(jboolean)(pending>0),len,(jlong)ms,workers);
+            return result;
+        };
         string text(j->GetArrayLength(input),0);
         j->GetByteArrayRegion(input,0,text.size(),(jbyte*)text.data());
         int cap=llama_n_ctx(ctx);
@@ -137,8 +183,8 @@ API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jbool
             e->reset();same=0;
         }else e->cached.resize(same);
         for(int i=same;i<n;i+=128){
-            if(e->cancel)return 2;
-            int rc=e->append(tok.data()+i,min(128,n-i));if(rc)return rc;
+            if(!permit())return 2;
+            int rc=compute(tok.data()+i,min(128,n-i),n-i,0);if(rc)return rc;
         }
         // Only penalize repetitions within this answer. Do not penalize words in the
         // user's message or in examples, which may be needed to answer the question.
@@ -153,7 +199,7 @@ API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jbool
         }else llama_sampler_chain_add(sampler.get(),llama_sampler_init_greedy());
         string reply;
         for(int i=1;i<=limit;i++){
-            if(e->cancel)return 2;
+            if(!permit())return 2;
             auto t=llama_sampler_sample(sampler.get(),ctx,-1);
             if(llama_vocab_is_eog(v,t)||(e->jp&&(t==11||t==10||t==9||t==13)))return 0;
             char piece[4096];
@@ -166,10 +212,26 @@ API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jbool
             j->CallVoidMethod(self,emit,out,i);
             j->DeleteLocalRef(out);
             if(j->ExceptionCheck())return -2;
-            if(i<limit){int rc=e->append(&t,1);if(rc)return rc;}
+            if(i<limit){int rc=compute(&t,1,0,i);if(rc)return rc;}
         }
         return 1;
     }catch(...){e->reset();return -2;}
 }
 
-
+API(jint,run)(JNIEnv* j,jobject self,jlong ptr,jbyteArray input,jint limit,jboolean fresh,jfloat temperature,jfloat penalty){
+    // If paused during a graph, discard its partial KV state. Only the
+    // interrupted decode is retried, not the entire job or its DB writes.
+    while(permit()){
+        if(j->PushLocalFrame(8)<0)return -2;
+        int rc=attempt(j,self,ptr,input,limit,fresh,temperature,penalty);
+        j->PopLocalFrame(nullptr);
+        if(rc!=RETRY||j->ExceptionCheck())return rc;
+        auto cls=j->GetObjectClass(self);
+        auto reset=j->GetMethodID(cls,"restartDecode","()V");
+        j->DeleteLocalRef(cls);
+        if(!reset)return -2;
+        j->CallVoidMethod(self,reset);
+        if(j->ExceptionCheck())return -2;
+    }
+    return 2;
+}
