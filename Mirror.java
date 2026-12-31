@@ -35,7 +35,7 @@ final class Mirror {
     void windowChanged(){
         lab.queue.removeIf(j->j.training||j.starter);
         if(lab.job!=null&&(lab.job.training||lab.job.starter))lab.job.cancel();
-        app.db.delete("ai_turns","kind=1 AND ok=3",null);
+        app.db.delete("ai_turns","kind IN (1,3) AND ok=3",null);
         if(!app.id.isEmpty())learn();
         timer.version++;timer.tick();app.publish();
     }
@@ -57,6 +57,7 @@ final class Mirror {
         lab.simulate(new Job(key,p));
     }
     void erase(){
+        cancelStarter(app.id);
         app.db.delete("ai_turns","room=?",new String[]{app.id});
         app.nm.cancel(43);app.nm.cancel(app.id,45);timer.version++;timer.tick();
     }
@@ -68,7 +69,7 @@ final class Mirror {
         timer.tick();app.publish();
     }
     void cancelStarter(String key){
-        app.db.delete("ai_turns","room=? AND kind=1 AND ok=3",new String[]{key});
+        app.db.delete("ai_turns","room=? AND kind IN (1,3) AND ok=3",new String[]{key});
         lab.queue.removeIf(j->j.key.equals(key)&&j.starter);
         if(lab.job!=null&&lab.job.key.equals(key)&&lab.job.starter)lab.job.cancel();
     }
@@ -79,7 +80,7 @@ final class Mirror {
         long last=System.currentTimeMillis();
         try(Cursor c=app.db.rawQuery("SELECT kind,ok,due,opened FROM ai_turns WHERE room=? ORDER BY seq DESC LIMIT 1",new String[]{key})){
             if(c.moveToFirst()){
-                if(c.getInt(0)==1||c.getInt(1)==2||c.getInt(1)==0)return;
+                if(c.getInt(0)==1||c.getInt(0)==3||c.getInt(1)==2||c.getInt(1)==0)return;
                 last=Math.max(last,Math.max(c.getLong(2),c.getLong(3)));
             }
         }
@@ -124,6 +125,14 @@ final class Mirror {
             if(starter||training||cancelled)return;
             readAt=Math.min(readAt,now);
             instant=true;
+        }
+        // Like a starter, a follow-up is optional, cancellable and unaffected by instant replies.
+        FollowUp follow;
+        String previousAnswer;
+        Job(Job original,String answer,FollowUp plan){
+            key=original.key;style=original.style;input=original.input;seq=original.seq;
+            sent=System.currentTimeMillis();training=silent=false;starter=true;count=1;
+            previousAnswer=answer;follow=plan;budget(sent+FollowUp.WAIT);
         }
         boolean opening;
         long readAt,dueAt,deadline;
@@ -206,10 +215,21 @@ final class Mirror {
                 trained=memory.train(key,trainKey,style,lab,this::outdated,this::progress);
                 return trained==null?2:0;
             }
+            if(follow!=null){
+                expected=2;attempt=1;
+                JapaneseReply.Result choice=lab.decode(follow.prompt(lab.format,input,previousAnswer),4,.1f,JapaneseReply.REPEAT_PENALTY);
+                lab.text=follow.select(choice.text);
+                return cancelled?2:choice.code;
+            }
             LinkedList<String[]> history=new LinkedList<>();
-            try(Cursor c=app.db.rawQuery("SELECT q,reply,ok,kind FROM ai_turns WHERE room=? AND ok IN (1,4,5) AND sent>=? ORDER BY seq DESC LIMIT 12",new String[]{key,Long.toString(sent-Conversation.BREAK)})){
+            try(Cursor c=app.db.rawQuery("SELECT q,reply,ok,kind,sent FROM ai_turns WHERE room=? AND ok IN (1,4,5) ORDER BY seq DESC LIMIT 12",new String[]{key})){
                 String q="",answer="";
+                boolean includeParent=false;
                 while(c.moveToNext()){
+                    // A recent check-in belongs with its original question even across a session break.
+                    if(!includeParent&&c.getLong(4)<sent-Conversation.BREAK)break;
+                    if(c.getInt(3)==3)includeParent=true;
+                    if(c.getInt(3)==0)includeParent=false;
                     if(c.getInt(2)==1){
                         if(!q.isEmpty())history.addFirst(new String[]{q,answer});
                         if(history.size()>=4){q="";break;}
@@ -245,7 +265,9 @@ final class Mirror {
                 return;
             }
             if(!starter)style.hits=found;
-            if(starter){
+            if(follow!=null){
+                if(ok&&automatic(key)&&!lab.text.isEmpty())timer.reserve(this,lab.text);
+            }else if(starter){
                 if(ok&&automatic(key)){
                     long when=sent;
                     List<String> parts=Conversation.split(lab.text.trim(),1);
@@ -256,8 +278,13 @@ final class Mirror {
                     timer.tick();
                 }
             }else{
+                String answer=lab.text.trim();
                 timer.finish(this,ok);
-                if(ok)prepare(key,style);
+                if(ok&&!cancelled&&automatic(key)&&style.window==lab.window()){
+                    FollowUp plan=silent?null:FollowUp.plan(input,answer,style.pct(style.polite)>=70);
+                    if(plan!=null)lab.simulate(new Job(this,answer,plan));
+                    else prepare(key,style);
+                }
             }
         }
     }

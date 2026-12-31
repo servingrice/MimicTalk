@@ -84,8 +84,49 @@ abstract class LabScreen extends Activity {
         v.setContentDescription(name);v.setOnClickListener(click);
         v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20003180),null,bg(white,32)));
     }
+    private View tabHeader;
+    private Runnable switchTab;
+    private boolean settingsTab,watchSwipe,draggingTab;
+    private float startX,startY;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            startX=event.getRawX();startY=event.getRawY();
+            draggingTab=false;
+            // The conversation view replaces the tab header. Leave its gestures alone.
+            watchSwipe=tabHeader!=null&&tabHeader.isShown()&&!editingTextAt((int)startX,(int)startY);
+        }
+        if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL)watchSwipe=false;
+        float dx=event.getRawX()-startX,dy=Math.abs(event.getRawY()-startY);
+        if(watchSwipe&&!draggingTab){
+            int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+            if(Math.max(Math.abs(dx),dy)>slop){
+                if(Math.abs(dx)<dy*1.5f)watchSwipe=false;
+                else{
+                    // Cancel the pressed card/button before it can also register a click.
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    draggingTab=true;
+                }
+            }
+        }
+        if(!draggingTab)return super.dispatchTouchEvent(event);
+        if(action==MotionEvent.ACTION_UP&&watchSwipe&&tabHeader.isShown()
+                &&(settingsTab?-dx:dx)>=Math.max(dp(64),dy*1.5f))switchTab.run();
+        return true;
+    }
+    boolean editingTextAt(int x,int y){
+        View focused=getCurrentFocus();
+        Rect bounds=new Rect();
+        return focused instanceof TextView&&((TextView)focused).isTextSelectable()
+            &&focused.getGlobalVisibleRect(bounds)&&bounds.contains(x,y);
+    }
     void tabs(LinearLayout root,boolean settings,Runnable change){
         LinearLayout head=row(root);head.setPadding(dp(16),dp(10),dp(6),dp(18));
+        tabHeader=head;settingsTab=settings;switchTab=change;
         LinearLayout tabs=new LinearLayout(this);tabs.setBackground(outline(0xfff2f3f6,22));
         tabs.setGravity(Gravity.CENTER);pad(tabs,4,4);tabs.setClipToPadding(false);
         head.addView(tabs,-2,-2);

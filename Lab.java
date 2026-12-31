@@ -33,6 +33,7 @@ public class Lab extends Application {
         MessengerApp app=MessengerApp.instance;
         if(app!=null)app.mirror.windowChanged();
     }
+    native boolean healthy(long h);
     native void release(long h);
     native void stopRun(long h);
     native void resetRun(long h);
@@ -41,11 +42,11 @@ public class Lab extends Application {
     final Handler main=new Handler(Looper.getMainLooper());
     static final int IDLE=0,LOADING=1,PENDING=2,RUNNING=3;
     int state,revision;
-    long engine;
+    volatile long engine;
     private long searchEngine;
     private String searchURI="";
     volatile String embedding="";
-    boolean stop;
+    volatile boolean stop;
     ChatFormat format=ChatFormat.QWEN;
     String status="モデルを選択してください",meta="端末内で処理  /  外部通信なし",metrics="初回応答  —      生成速度  —";
     String model="",title="Mimic Talk",draft="";
@@ -62,14 +63,16 @@ public class Lab extends Application {
         lifecycle=new ComputeLifecycle(this);
         InferService.channels(this);
     }
+    String lastModel(){
+        String uri=prefs.getString("last","");
+        return library.containsKey(uri)?uri:"";
+    }
+    boolean restoring;
+    boolean canRestore(){return restoring||state==IDLE&&!lastModel().isEmpty();}
     void restoreModel(){
-        if(engine==0 && state==IDLE && chat.isEmpty()){
-            String last=prefs.getString("last","");
-            if(library.containsKey(last)){
-                prefs.edit().remove("last").apply();
-                select(last);
-            }
-        }
+        if(state!=IDLE||healthy(engine))return;
+        String last=lastModel();
+        if(!last.isEmpty())select(last,true);
     }
     Mirror.Job job;
     void publish(){
@@ -142,9 +145,32 @@ public class Lab extends Application {
     void batchDone(boolean prompt,int units,long elapsed,int workers){
         if(costs!=null)costs.observe(prompt,units,elapsed,workers);
     }
+    // The serial worker owns the native handle while RUNNING. Retry only the
+    // decode, never the send, database insert, read timer or whole training job.
+    private boolean retried;
+    private boolean cancelled(){return stop||job!=null&&job.cancelled;}
+    int runChecked(byte[] input,int limit,boolean fresh,float temperature,float penalty){
+        if(cancelled())return 2;
+        int rc=healthy(engine)?run(engine,input,limit,fresh,temperature,penalty):-2;
+        if(retried||cancelled()||model.isEmpty()||!(rc==-2||rc==0&&count==0))return rc;
+        retried=true;
+        try(ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(Uri.parse(model),"r")){
+            if(fd==null||cancelled())return rc;
+            long old=engine;engine=0;
+            closeEncoder();
+            release(old);
+            restartDecode();
+            engine=load(fd.getFd(),false);
+            if(cancelled())return 2;
+            if(!healthy(engine))return -2;
+            maxWorkers=threads(engine);
+            costs=new ComputePolicy(fd.getStatSize(),maxWorkers);
+            return run(engine,input,limit,true,temperature,penalty);
+        }catch(Exception failed){return -2;}
+    }
     JapaneseReply.Result decode(String prompt,int limit,float temperature,float penalty){
         text="";count=0;
-        int code=run(engine,prompt.getBytes(StandardCharsets.UTF_8),limit,false,temperature,penalty);
+        int code=runChecked(prompt.getBytes(StandardCharsets.UTF_8),limit,false,temperature,penalty);
         return new JapaneseReply.Result(code,text,count);
     }
     String register(Uri u,boolean searchOnly){
@@ -177,14 +203,21 @@ public class Lab extends Application {
             worker.execute(this::closeEncoder);
             if(MessengerApp.instance!=null)MessengerApp.instance.mirror.modelChanged();
         }
+        if(key.equals(lastModel()))prefs.edit().remove("last").apply();
         library.remove(key);prefs.edit().remove(key).apply();
         try{getContentResolver().releasePersistableUriPermission(Uri.parse(key),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
     }
-    void select(String uri){
+    void select(String uri){select(uri,false);}
+    private void select(String uri,boolean automatic){
         if(state!=IDLE)return;
-        long old=engine;engine=0;model="";clear();state=LOADING;
+        long old=engine;engine=0;model="";restoring=automatic;
+        if(!automatic){
+            prefs.edit().remove("last").apply();
+            clear();
+        }
+        state=LOADING;
         String name=library.get(uri);title=uri.isEmpty()?"Mimic Talk":shortName(name);
-        status=uri.isEmpty()?"解放中…":"読み込み中…";
+        status=uri.isEmpty()?"解放中…":automatic?"モデルを復元中…":"読み込み中…";
         meta=uri.isEmpty()?"端末内で処理  /  外部通信なし":name;publish();
         worker.execute(()->{
             closeEncoder();
@@ -197,7 +230,7 @@ public class Lab extends Application {
             }
             long got=h,bytes=size;
             main.post(()->{
-                state=IDLE;engine=got;revision++;
+                state=IDLE;engine=got;restoring=false;revision++;
                 if(got!=0){
                     maxWorkers=threads(got);costs=new ComputePolicy(bytes,maxWorkers);
                     model=uri;format=isGemma(got)?ChatFormat.GEMMA:isJP(got)?ChatFormat.LLM_JP:ChatFormat.QWEN;status="準備完了";
@@ -206,7 +239,7 @@ public class Lab extends Application {
                 }else if(!uri.isEmpty()){
                     status="読み込み失敗";
                     meta="Qwen3 / Qwen3-Swallow / Gemma 4 / LLM-jp-4 の対応GGUFを再選択";
-                    prefs.edit().remove("last").apply();
+                    if(automatic)status="復元できません。GGUFを再選択してください";
                 }else{status="モデルを解放しました";prefs.edit().remove("last").apply();}
                 if(MessengerApp.instance!=null)MessengerApp.instance.mirror.modelChanged();
                 publish();
@@ -259,13 +292,12 @@ public class Lab extends Application {
         if(state!=PENDING)return;
         state=RUNNING;if(job==null)status=service==null?"画面内で生成中":"生成中";publish();
         ArrayDeque<String> prev=new ArrayDeque<>(history);
-        long ptr=engine;
         worker.execute(()->{
-            count=0;text="";lastPost=first=0;beginNanos=System.nanoTime();
+            retried=false;count=0;text="";lastPost=first=0;beginNanos=System.nanoTime();
             int rc;
             if(job!=null){try{rc=job.infer();}catch(RuntimeException e){rc=-2;}}else do{
                 String prompt=(format==ChatFormat.LLM_JP?"":format.system("自然な日本語で短く答えて。返信文だけを書いて。"))+String.join("",prev)+turn;
-                rc=run(ptr,prompt.getBytes(StandardCharsets.UTF_8),64,fresh,
+                rc=runChecked(prompt.getBytes(StandardCharsets.UTF_8),64,fresh,
                     benchmark?0f:JapaneseReply.TEMPERATURE,benchmark?1f:JapaneseReply.REPEAT_PENALTY);
                 if(rc!=-1||prev.isEmpty())break;
                 prev.removeFirst();
@@ -277,7 +309,7 @@ public class Lab extends Application {
                 if(stop||code==2)status="停止しました";
                 else if(code==-1)status="入力が長すぎます";
                 else if(code==JapaneseReply.INVALID)status="自然な日本語の返信を作れませんでした。質問を言い換えるか、別のモデルを試してください。";
-                else if(code<0)status="推論エラー";
+                else if(code<0)status=engine==0?"復元できません。設定でGGUFを再選択してください":"推論エラー";
                 else if(!success)status="出力なし";
                 else status=code==1?"生成完了  ·  64トークン上限":"生成完了";
                 if(count==0&&job==null)metrics="計測値なし";
@@ -287,7 +319,7 @@ public class Lab extends Application {
                     history.add(turn+text+format.end());
                 }
                 if(job!=null){
-                    status=previousStatus;
+                    if(engine!=0)status=previousStatus;
                     if(!queue.isEmpty()){
                         job=queue.remove();state=PENDING;stop=false;resetRun(engine);publish();generate(service);return;
                     }

@@ -128,13 +128,47 @@ public final class ReplyAlarm extends BroadcastReceiver {
             tick();
         }
 
+        // kind 3 is a single check-in. Zero means the last normal bubble hasn't arrived yet.
+        void reserve(Mirror.Job job,String body){
+            long due;
+            // A slow or background-paused selection must not restart an already running wait.
+            try(Cursor c=db.rawQuery("SELECT ok,due,kind,(SELECT MAX(seq) FROM ai_turns WHERE room=? AND kind=0) "+
+                    "FROM ai_turns WHERE room=? ORDER BY seq DESC LIMIT 1",new String[]{job.key,job.key})){
+                if(!c.moveToFirst()||c.getLong(3)!=job.seq||(c.getInt(2)!=0&&c.getInt(2)!=2))return;
+                if(c.getInt(0)==1)due=Math.max(job.sent,c.getLong(1))+FollowUp.WAIT;
+                else if(c.getInt(0)==3)due=0;
+                else return;
+            }
+            extra(job.key,body,due,3);
+            tick();
+        }
+        long arm(String room,long id,long now){
+            try(Cursor c=db.rawQuery("SELECT 1 FROM ai_turns WHERE room=? AND kind IN (0,2) AND ok=3 LIMIT 1",new String[]{room})){
+                if(c.moveToFirst())return 0;
+            }
+            long due=now+FollowUp.WAIT;
+            db.execSQL("UPDATE ai_turns SET due=?,sent=? WHERE seq=?",new Object[]{due,due,id});
+            return due;
+        }
+
         void tick(){
             long now=System.currentTimeMillis(),next=Long.MAX_VALUE;
-            Set<String> delivered=new HashSet<>();
+            Map<String,StringJoiner> delivered=new LinkedHashMap<>();
             boolean changed=false;
-            try(Cursor c=db.rawQuery("SELECT seq,room,opened,due,seen,ok FROM ai_turns WHERE ok IN (3,4) OR (ok=2 AND seen=0 AND opened>0) ORDER BY seq",null)){
+            try(Cursor c=db.rawQuery("SELECT seq,room,opened,due,seen,ok,kind,reply FROM ai_turns WHERE ok IN (3,4) OR (ok=2 AND seen=0 AND opened>0) ORDER BY seq",null)){
                 while(c.moveToNext()){
                     long id=c.getLong(0),read=c.getLong(2),reply=c.getLong(3);
+                    String room=c.getString(1);
+                    if(c.getInt(6)==3){
+                        if(!app.mirror.automatic(room)||reply>0&&now-reply>FollowUp.GRACE||superseded(room,id)){
+                            db.delete("ai_turns","seq=?",new String[]{""+id});
+                            continue;
+                        }
+                        if(reply==0){
+                            reply=arm(room,id,now);
+                            if(reply==0)continue;
+                        }
+                    }
                     if(now<read&&c.getInt(4)==0){next=Math.min(next,read);continue;}
                     if(c.getInt(5)==2){
                         db.execSQL("UPDATE ai_turns SET seen=1 WHERE seq=? AND ok=2",new Object[]{id});
@@ -144,7 +178,7 @@ public final class ReplyAlarm extends BroadcastReceiver {
                         changed=true;
                     }else if(now>=reply){
                         db.execSQL("UPDATE ai_turns SET ok=1,seen=1 WHERE seq=?",new Object[]{id});
-                        delivered.add(c.getString(1));changed=true;
+                        delivered.computeIfAbsent(room,k->new StringJoiner("\n")).add(c.getString(7));changed=true;
                     }else{
                         if(c.getInt(4)==0){
                             db.execSQL("UPDATE ai_turns SET seen=1 WHERE seq=?",new Object[]{id});changed=true;
@@ -161,15 +195,11 @@ public final class ReplyAlarm extends BroadcastReceiver {
                 else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,next,alarm);
             }
             if(changed){version++;app.publish();}
-            for(String room:delivered)if(!room.equals(app.aiVisible)&&app.nm.areNotificationsEnabled()){
-                Intent i=new Intent(lab,Talk.class).putExtra("mirror",room).setData(android.net.Uri.parse("lab://mirror/"+room))
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                PendingIntent pi=PendingIntent.getActivity(lab,45,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-                try{
-                    app.nm.notify(room,45,new Notification.Builder(lab,InferService.DONE).setContentTitle("トークAIから返信が届きました")
-                        .setContentIntent(pi).setAutoCancel(true).setSmallIcon(lab.getResources().getIdentifier("ic_stat","drawable",lab.getPackageName()))
-                        .setVisibility(Notification.VISIBILITY_PRIVATE).build());
-                }catch(SecurityException ignored){}
+            delivered.forEach((room,lines)->app.notifyMessage(room,true,lines.toString()));
+        }
+        boolean superseded(String room,long id){
+            try(Cursor c=db.rawQuery("SELECT 1 FROM ai_turns WHERE room=? AND seq>? LIMIT 1",new String[]{room,""+id})){
+                return c.moveToFirst();
             }
         }
     }

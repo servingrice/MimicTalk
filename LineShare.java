@@ -92,9 +92,6 @@ public final class LineShare extends LabScreen {
     @Override protected void onPause(){resumed=false;super.onPause();}
     void openRoom(){
         if(isFinishing())return;
-        Lab lab=(Lab)getApplication();
-        String last=lab.prefs.getString("last","");
-        if(lab.state==Lab.IDLE&&lab.engine==0&&lab.library.containsKey(last))lab.select(last);
         startActivity(new Intent(this,Talk.class).putExtra("mirror",savedRoom)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
         finish();

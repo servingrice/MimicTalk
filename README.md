@@ -1,12 +1,22 @@
-# Mimic Talk 5.3
+# Mimic Talk 5.4
 
 Android 11 以降の arm64-v8a・x86_64 向け検証用APKです。AIモデルを登録しなくてもトークを利用できます。1対1のテキスト専用で、1通2,000文字まで、画面で開ける相手は1人です。登録済みの中継トークは裏でも同期します。
 
-[Mimic Talk v5.3 のリリース](https://github.com/servingrice/S24-Lab/releases/tag/v5.3)
+[Mimic Talk v5.4 のリリース](https://github.com/servingrice/S24-Lab/releases/tag/v5.4)
 
-**v4.9・v5.0・v5.1・v5.2からの更新**　配布版のアプリIDと署名は同じです。現在の配布版を削除せず、v5.3のAPKを開いて更新してください。開発版（Mimic Talk Dev）とはデータを共有しません。
+**v4.9・v5.0・v5.1・v5.2・v5.3からの更新**　配布版のアプリIDと署名は同じです。現在の配布版を削除せず、v5.4のAPKを開いて更新してください。開発版（Mimic Talk Dev）とはデータを共有しません。
 
 **S24 Local Lab（v4.8以前）をご利用の方へ**　Mimic Talk は新しいアプリID（`io.github.servingrice.mimictalk`）と署名でインストールされ、S24 Local Lab と共存します。履歴・招待・設定・モデルへのアクセス権は自動移行されません。旧版のデータが必要な間は旧版を削除せず、Mimic Talk でモデルを選び直し、新しいトークを作成してください。
+
+## v5.4 の変更点
+
+- トーク一覧から右スワイプで設定に移動し、左スワイプで一覧へ戻れます。
+- 新着通知に相手の名前と本文を表示します。ミミックからの通知は「名前のミミック」と表示します。
+- ミミック発信がオンの場合、待ち合わせや予約などで確認が残ったときだけ、約2時間後に一度だけ追いメッセージを送ります。先に返信すると取り消します。
+
+### モデルの自動復元
+
+トークや設定に戻ったときと、ミミックや文章生成テストに送信するときに、生成用モデルの状態を確認します。必要なときだけ最後に読み込んだGGUFを復元します。復元中に送信した場合は、その画面で入力を変更せずに待つと、準備完了後に自動で送信されます。ファイルの移動やアクセス権の変更で復元できない場合は、設定からGGUFを選び直してください。自分で解放したモデルは復元しません。
 
 ## v5.3 の変更点
 
@@ -26,6 +36,8 @@ v5.1 では一覧の「詳細」を「トークへ移動」に変更し、本人
 - **方言の傾向**　「ミミック」→「⋯」→「学習内容」に、表現が見られる地域の候補、文面での強さ、よく使う語句が表示されます。登録語に基づく推定で、材料が少ない場合や複数地域が混在する場合は判定を保留します。返信では実際の出現率、似たやり取りと直近の使用状況を参考にします。
 
 ## トーク一覧と会話画面
+
+トーク一覧を右にスワイプすると設定が開き、設定を左にスワイプするとトーク一覧に戻ります。上部のタブをタップしても切り替えられます。
 
 一覧の白い上段は、名前と「トークへ移動」のどちらをタップしても本人との会話が開きます。水色の下段はその相手のミミックです。LINE履歴から作成した相手は上段で元の履歴を閲覧でき、緑の下段でミミックと話せます。右の「ミミック発信」で、その相手から自動で話しかける機能を切り替えます。起動時はトーク一覧が開きます。「設定」でモデル選択・完了通知・文章生成のテストができ、「トーク」で一覧に戻れます。
 
@@ -100,6 +112,9 @@ QRにはトークの秘密情報が含まれます。公開や第三者への転
 「設定」でモデルを読み込み、相手の「ミミック」を開いてください。本人とのやり取りがある相手ごとに、学習範囲内の発言を端末内で集計します。「学習内容」で会話の区切り、相手から会話を始めた回数、連投数を確認できます。AIの発言はAIトーク内だけに表示され、本人に送信されません。
 
 - 45分以上の空白を会話の区切りとします。お礼、短い相づち、別れの挨拶などで返答がなかった割合、同じ表現、会話の長さから、返信せず既読だけにする場合があります。質問と判定したときは返信を優先します。
+- 「ミミック発信」がオンのとき、会う日時や場所、予約人数、提出期限など、回答がないと先に進めない確認が残った場合に限り、追いメッセージを1通だけ用意します。通常の返信を作った後、端末内AIが直前のやり取りから、口調に合わせた短い候補2つと「送らない」の中から選びます。雑談、相づち、返事不要の用件などは対象外です。自動判定なので、見落としや誤判定はあり得ます。
+- 最後の吹き出しが届いてから約2時間、同じミミックに返信がなければ届きます。即レスモードでもこの時間は短くなりません。先に返信した場合や発信をオフにした場合、履歴を消去した場合は取り消します。予定時刻を1時間以上過ぎて古くなった確認は送りません。通常の新しい話題を始める発信とは別の機能です。
+- 新着通知には、本人トークでは相手の名前、ミミックでは「名前のミミック」と、届いた本文が表示されます。通知をタップすると対象のトークが開きます。該当の画面を表示中は通知しません。ロック画面での本文表示はAndroidの通知設定に従います。機密情報を非表示にしている場合は名前・本文を含まない通知を用意しています。
 - AI発信は初期状態でオンです。「学習内容」→「AI発信をオフ」でその相手の予約を取り消せます。モデルを読み込んでAI画面を開いたときや、返信を用意したときに、次の話題を事前生成します。相手が会話を始めた時刻、空白の長さや頻度を参考にし、記録がない場合は翌日以降の日中〜夜に設定します。送信後、返事がない間は繰り返しません。先にこちらから送ると予約を破棄します。
 - 相手の1通平均の文字数に合わせて生成量を調整します。似た発言に対する過去の返し方を優先し、判断材料が足りなければ同じ種類の発言への連投率と直近に実際に表示した連投数を使って1〜3通を選びます。`||` や文末で自然に分けられる場合だけ分割します。最初の1通は既読と返信時刻の設定に従い、続きは相手の連投間隔の中央値（0.5〜60秒）に合わせて予約します。分単位の時刻しかない場合は文字数に応じて0.5〜1.5秒にします。端末のスリープなどで遅れる場合があります。追加の送信があると未表示分を取り消してまとめ直します。
 - 時刻は端末での観測値で、同期の遅れを含みます。予定は推定で、本人の行動を保証しません。生成後の予約は端末に保存します。Androidの省電力設定や強制停止によって通知が遅れる場合があります。本人トークとTermuxサーバーの更新は不要です。
@@ -133,7 +148,7 @@ QRにはトークの秘密情報が含まれます。公開や第三者への転
 
 ## 中継を再起動しても同じトークを使う
 
-両方の端末に Mimic-Talk-v5.3.apk をインストールします。サーバー端末の Download に新版 signal_server.py を保存し、Termuxで以下を実行します。以前のサーバーとは異なるポートを使えます。
+両方の端末に Mimic-Talk-v5.4.apk をインストールします。サーバー端末の Download に新版 signal_server.py を保存し、Termuxで以下を実行します。以前のサーバーとは異なるポートを使えます。
 
 ```sh
 pkg update
@@ -156,7 +171,7 @@ python ~/local-lab/relay43.py --auto --port 8789
 
 ## 従来方式で別回線を利用する場合（--tunnel・自動検索なし）
 
-1. 両端に Mimic-Talk-v5.3.apk をインストールします。片方の端末に [Termux](https://github.com/termux/termux-app#installation) を用意し、新版 signal_server.py を内部ストレージの Download 直下に保存します。旧サーバーが同じポートを使用中なら先に Ctrl+C で終了します。
+1. 両端に Mimic-Talk-v5.4.apk をインストールします。片方の端末に [Termux](https://github.com/termux/termux-app#installation) を用意し、新版 signal_server.py を内部ストレージの Download 直下に保存します。旧サーバーが同じポートを使用中なら先に Ctrl+C で終了します。
 2. Termux で以下を実行します。ストレージの許可は初回のみ必要です。最後の行で外部から到達できる一時的な中継サービスが起動します。
 
 ```sh
@@ -182,7 +197,7 @@ python ~/signal_server.py --tunnel
 
 ## 同じWi-Fiで始める
 
-1. 2台とも Mimic-Talk-v5.3.apk をインストールします。v4.8以前のアプリとは別にインストールされます。「設定」でのAI会話はメモリ内だけのため、更新前に必要な内容を控えてください。
+1. 2台とも Mimic-Talk-v5.4.apk をインストールします。v4.8以前のアプリとは別にインストールされます。「設定」でのAI会話はメモリ内だけのため、更新前に必要な内容を控えてください。
 2. どちらか1台に Termux と signal_server.py を用意し、端末の内部ストレージの Download 直下にファイルを置きます。[Termux公式](https://github.com/termux/termux-app#installation)
 3. Termux で次のコマンドを1行ずつ実行します。ストレージへのアクセスを求められたら、ファイルをコピーするために許可します。Python 導入済みの場合は最初の2行を省略できます。
 
@@ -221,12 +236,12 @@ Windows 10 / 11 の初期設定は [開発ガイド](DEVELOPMENT.md) を参照�
 ./p2p.ps1 -Development
 python test_signal.py
 python test_mail.py
-javac -encoding UTF-8 -d unit ComputePolicy.java Dialect.java AddressTerms.java Persona.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java Conversation.java Rhythm.java LineHistory.java LineHistoryTest.java PersonaTest.java RetrievalTest.java AdaptiveTest.java
+javac -encoding UTF-8 -d unit ComputePolicy.java Dialect.java AddressTerms.java Persona.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java Conversation.java FollowUp.java Rhythm.java LineHistory.java LineHistoryTest.java PersonaTest.java RetrievalTest.java AdaptiveTest.java
 java -ea -cp unit jp.local.probe.AdaptiveTest
 java -ea -cp unit jp.local.probe.PersonaTest
 java -ea -cp unit jp.local.probe.RetrievalTest
 java -ea -cp unit jp.local.probe.LineHistoryTest
-javac -encoding UTF-8 -d unit Conversation.java ConversationTest.java
+javac -encoding UTF-8 -d unit Conversation.java FollowUp.java ConversationTest.java
 java -ea -cp unit jp.local.probe.ConversationTest
 javac -encoding UTF-8 -d unit Rhythm.java RhythmTest.java
 java -ea -cp unit jp.local.probe.RhythmTest

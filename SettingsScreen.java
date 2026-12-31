@@ -28,6 +28,7 @@ public class SettingsScreen extends LabScreen {
     ScrollView scroll;
     int rev=-1;
     boolean visible;
+    String pendingTest;
     final Runnable update=this::render;
     LinearLayout box(LinearLayout parent,boolean row){
         LinearLayout b=new LinearLayout(this);b.setOrientation(row?0:1);
@@ -49,6 +50,10 @@ public class SettingsScreen extends LabScreen {
     void enable(View b,boolean active){b.setEnabled(active);b.setAlpha(active?1f:.65f);}
     void single(TextView t){t.setSingleLine();t.setEllipsize(TextUtils.TruncateAt.END);}
     void weighted(View v,int weight){v.setLayoutParams(new LinearLayout.LayoutParams(0,-2,weight));}
+    @Override boolean editingTextAt(int x,int y){
+        android.graphics.Rect bounds=new android.graphics.Rect();
+        return (entry!=null&&entry.getGlobalVisibleRect(bounds)&&bounds.contains(x,y))||super.editingTextAt(x,y);
+    }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);lab=(Lab)getApplication();
         LinearLayout root=col();background(root);
@@ -140,12 +145,11 @@ public class SettingsScreen extends LabScreen {
         send=button(r,"送信",true,v->{
             if(lab.job!=null)return;
             if(lab.state>=Lab.PENDING){lab.cancel();return;}
-            if(lab.engine==0){choose();return;}
+            if(lab.engine==0&&!lab.canRestore()){choose();return;}
             String msg=entry.getText().toString().trim();if(!msg.isEmpty())begin(msg,false);
         });
         LinearLayout.LayoutParams sendSize=new LinearLayout.LayoutParams(dp(75),dp(42));
         sendSize.leftMargin=dp(9);send.setLayoutParams(sendSize);
-        if(saved==null)lab.restoreModel();
         render();
     }
     LinearLayout section(LinearLayout parent){
@@ -170,7 +174,7 @@ public class SettingsScreen extends LabScreen {
         noticeLabel.setText(on?"オン":"オフ");notice.setChecked(on);
     }
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] r){super.onRequestPermissionsResult(code,p,r);showNotice();}
-    @Override protected void onResume(){super.onResume();showNotice();}
+    @Override protected void onResume(){super.onResume();lab.restoreModel();showNotice();}
     @Override protected void onStart(){super.onStart();visible=true;lab.observer=update;render();system.post(health);}
     @Override protected void onStop(){
         visible=false;if(lab.observer==update)lab.observer=null;
@@ -186,18 +190,30 @@ public class SettingsScreen extends LabScreen {
         system.postDelayed(this,3000);
     }};
     void begin(String msg,boolean standard){
+        lab.restoreModel();
+        if(lab.restoring){
+            if(!standard){pendingTest=msg;render();}
+            return;
+        }
+        if(lab.engine==0||lab.state!=Lab.IDLE)return;
         entry.setText("");lab.begin(msg,standard);
     }
     void render(){
         boolean idle=lab.state==Lab.IDLE,live=lab.job==null&&lab.state>=Lab.PENDING;
+        if(pendingTest!=null&&idle&&visible){
+            String msg=pendingTest;pendingTest=null;
+            if(lab.engine!=0&&entry.getText().toString().trim().equals(msg)){
+                begin(msg,false);return;
+            }
+        }
         model.setText(lab.model.isEmpty()&&idle?"モデル未選択":lab.title);
         boolean loaded=lab.engine!=0&&idle;
         GradientDrawable dot=bg(loaded?GREEN:idle?0xff9aa6b8:BLUE,8);dot.setSize(dp(8),dp(8));
         status.setCompoundDrawablesWithIntrinsicBounds(dot,null,null,null);
         status.setText("モデルを選択してください".equals(lab.status)?"セットアップ待ち":lab.status);info.setText(lab.meta);stats.setText(lab.metrics);stats.setVisibility(TextUtils.isEmpty(lab.metrics)?View.GONE:View.VISIBLE);
         card.setEnabled(idle);enable(bench,idle&&lab.engine!=0);enable(reset,idle&&!lab.chat.isEmpty());
-        enable(send,idle||(live&&!lab.stop));entry.setEnabled(idle);
-        send.setText(live?"停止":lab.engine==0?"選択":"送信");
+        enable(send,pendingTest==null&&(idle||lab.restoring||live&&!lab.stop));entry.setEnabled(idle||lab.restoring);
+        send.setText(pendingTest!=null?"送信待ち":live?"停止":lab.engine==0&&!lab.canRestore()?"選択":"送信");
         if(rev!=lab.revision){
             rev=lab.revision;chat.removeAllViews();answer=null;
             if(lab.chat.isEmpty()){

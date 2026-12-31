@@ -170,19 +170,38 @@ final class MessengerApp {
                 boolean fresh=save(mid,value,false);transmit("ack",mid,"");
                 if(!fresh)return;
                 publish();
-                if(!visible.equals(id)&&nm.areNotificationsEnabled()){
-                    nm.notify(52,notice("inbox","新着メッセージ","タップしてトークを開く").setAutoCancel(true).build());
-                }
+                notifyMessage(id,false,value);
             }
         }catch(JSONException|SecurityException ignored){}
     }
     Notification.Builder notice(String channel,String title,String text){
-        return notice(channel,title,text,id);
+        return notice(channel,title,text,id,false);
     }
-    Notification.Builder notice(String channel,String title,String text,String room){
-        PendingIntent pi=PendingIntent.getActivity(ctx,51,new Intent(ctx,Talk.class).setData(android.net.Uri.parse("lab://open/"+room)).putExtra("open",room)
+    Notification.Builder notice(String channel,String title,String text,String room,boolean ai){
+        String route=ai?"mirror":"open";
+        PendingIntent pi=PendingIntent.getActivity(ctx,ai?45:51,new Intent(ctx,Talk.class)
+           .setData(android.net.Uri.parse("lab://"+route+"/"+room)).putExtra(route,room)
            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(ctx,channel).setSmallIcon(ctx.getResources().getIdentifier("ic_stat","drawable",ctx.getPackageName()))
            .setVisibility(Notification.VISIBILITY_PRIVATE).setContentTitle(title).setContentText(text).setContentIntent(pi);
+    }
+    Notification messageNotice(String room,boolean ai,String body){
+        String channel=ai?InferService.DONE:"inbox";
+        String name;
+        try(Cursor c=db.rawQuery("SELECT name FROM rooms WHERE id=?",new String[]{room})){
+            if(!c.moveToFirst())return null;
+            name=c.getString(0);
+        }
+        Notification hidden=new Notification.Builder(ctx,channel)
+            .setSmallIcon(ctx.getResources().getIdentifier("ic_stat","drawable",ctx.getPackageName()))
+            .setContentTitle("Mimic Talk").setContentText("新着メッセージ").build();
+        return notice(channel,ai?name+"のミミック":name,body,room,ai)
+            .setCategory(Notification.CATEGORY_MESSAGE).setPublicVersion(hidden)
+            .setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true).build();
+    }
+    void notifyMessage(String room,boolean ai,String body){
+        if(room.equals(ai?aiVisible:visible)||!nm.areNotificationsEnabled())return;
+        Notification message=messageNotice(room,ai,body);
+        if(message!=null)try{nm.notify(room,ai?45:52,message);}catch(SecurityException ignored){}
     }
 }

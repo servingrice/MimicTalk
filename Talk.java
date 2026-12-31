@@ -31,7 +31,9 @@ public class Talk extends LabScreen {
     }
     final Map<String,String> drafts=new HashMap<>();
     String draftKey;
+    String pendingAI;
     void stash(){
+        pendingAI=null;
         if(draftKey!=null&&draft!=null)drafts.put(draftKey,draft.getText().toString());
         draftKey=null;
     }
@@ -50,7 +52,7 @@ public class Talk extends LabScreen {
     public void onCreate(Bundle b){
         super.onCreate(b);lab=(Lab)getApplication();a=MessengerApp.get(this);importer=new LineImport(this);
         root=col();background(root);
-        if(b==null){lab.restoreModel();notificationPermission(lab,false);}
+        if(b==null)notificationPermission(lab,false);
         String key=b==null?getIntent().getStringExtra("open"):b.getString("room");
         String target=b==null?getIntent().getStringExtra("mirror"):b.getString("mirror");
         if(target!=null){list();showAI(target);}
@@ -503,7 +505,14 @@ public class Talk extends LabScreen {
             String m=draft.getText().toString().trim();
             if(m.isEmpty())return;
             if(ai){
-                if(canSend(a.mirror.profile)){draft.setText("");a.mirror.send(m);}
+                if(pendingAI!=null)return;
+                lab.restoreModel();
+                if(lab.restoring){
+                    a.mirror.cancelStarter(a.id);
+                    pendingAI=m;refreshAI();
+                }else if(canSend(a.mirror.profile)){
+                    draft.setText("");a.mirror.send(m);
+                }
             }else if(a.send(m))draft.setText("");else note("送信できません。接続を確認してください");
         });
         refresh();
@@ -540,6 +549,16 @@ public class Talk extends LabScreen {
     void refreshAI(){
         Persona p=a.mirror.profile;
         boolean ready=a.mirror.ready(p);
+        if(pendingAI!=null){
+            if(!pendingAI.equals(draft.getText().toString().trim())||
+                lab.state==Lab.IDLE&&(lab.engine==0||lab.embedding.isEmpty()||p!=null&&(p.n==0||!p.failure.isEmpty()))){
+                pendingAI=null;
+            }else if(visible&&canSend(p)){
+                String input=pendingAI;pendingAI=null;
+                draft.setText("");a.mirror.send(input);
+                return;
+            }
+        }
         if(visible&&!ready&&p!=null&&p.n>0&&p.failure.isEmpty()&&lab.engine!=0&&!lab.embedding.isEmpty()&&lab.state==Lab.IDLE){
             String key=a.id;
             root.post(()->{if(visible&&room&&ai)a.mirror.train(key,p);});
@@ -551,12 +570,13 @@ public class Talk extends LabScreen {
         }
         String info=p==null?"履歴を確認中…":p.n==0?"本人の発言を待っています":ready?p.n+" 件を学習済み"
             :!p.failure.isEmpty()?p.failure:!p.progress.isEmpty()?p.progress:"学習の準備中";
-        detail.setText(info+"\n"+(lab.engine==0?"生成用GGUFを選択":lab.embedding.isEmpty()?"Qwen3-Embedding が必要です":lab.title));
+        if(lab.restoring)info=pendingAI==null?"モデルを復元中…":"復元後に送信します";
+        detail.setText(info+"\n"+(lab.restoring?lab.title:lab.engine==0?lab.status:lab.embedding.isEmpty()?"Qwen3-Embedding が必要です":lab.title));
         detail.setVisibility(ready?View.GONE:View.VISIBLE);
         boolean retry=p!=null&&!p.failure.isEmpty();
         setupAI.setVisibility(!ready&&(lab.engine==0||lab.embedding.isEmpty()||retry)&&lab.state==Lab.IDLE?View.VISIBLE:View.GONE);
         setupAI.setText(lab.engine==0?"「設定」で生成用モデルを選択":lab.embedding.isEmpty()?"「設定」で検索用モデルを選択":"学習を再試行");
-        boolean enabled=canSend(p);
+        boolean enabled=pendingAI==null&&(canSend(p)||lab.engine==0&&lab.canRestore()&&!lab.embedding.isEmpty());
         send.setEnabled(enabled);send.setAlpha(enabled?1f:.4f);
         if(revision==a.mirror.timer.version)return;
         revision=a.mirror.timer.version;
@@ -613,7 +633,7 @@ public class Talk extends LabScreen {
         root.removeCallbacks(checkRead);
         if(resumed&&room&&!ai&&!a.imported())root.postDelayed(checkRead,250);
     }
-    protected void onResume(){super.onResume();resumed=true;queueCheck();}
+    protected void onResume(){super.onResume();resumed=true;lab.restoreModel();queueCheck();}
     protected void onPause(){resumed=false;root.removeCallbacks(checkRead);super.onPause();}
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);if(root!=null&&focus)queueCheck();

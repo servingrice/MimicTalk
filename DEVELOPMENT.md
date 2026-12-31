@@ -27,6 +27,10 @@ cd S24-Lab
 
 AIトーク用のJNIを変更したため、初回は ./dev.ps1 で両方のABIを再ビルドしてください。
 
+## 生成モデル復元の確認（v5.4）
+
+JNIに healthy を追加したため、最初に両ABIをビルドしてください。DeviceFeaturesTest で正常・未ロード・推論失敗・再試行の上限・キャンセルを確認します。使い捨てエミュレーターで GGUF を選択し、ホームに戻って検証用プロセスを adb shell am kill jp.local.probe.nextcheck で終了後、最近使ったアプリから復帰して自動復元を確認します。明示的な解放後は自動復元されません。プロセス終了前の未完了の推論そのものは復元対象外です。
+
 ## v5.3 の方言判定と標準語の確認
 
 AdaptiveTest で方言なし・証拠不足・地域の混在・十分な根拠がある場合と、再生成時の指示を検証します。DeviceFeaturesTest は同じ架空の履歴を20通と40通で読み、相手の発言だけから標準語と関西系の判定が切り替わることを確認します。判定は学習済みの統計から生成時に行うため、既存の履歴の再取り込みは不要です。
@@ -95,6 +99,30 @@ git log --oneline -3
 
 p2p.ps1 は初回に Maven Central から ZXing Core 3.5.3 を取得し、ビルドごとに SHA-256 を照合します。ライセンスは assets/zxing-license.txt に同梱しています。InviteQrTest.java は端末上で合成画像を4方向に回転し、各招待形式と無関係なURLの拒否を検証します。実機2台ではカメラ許可と拒否、作成直後の表示、再表示、読み取り、参加前のキャンセル、手入力、既存のトークの再接続も確認してください。
 
-## Mimic Talk v5.3 の配布版（versionCode 17）
+## タブのスワイプ確認
 
-配布用IDは `io.github.servingrice.mimictalk`、Java と JNI の名前空間は `jp.local.probe` です。v4.9・v5.0・v5.1・v5.2 と同じ署名で更新できます。v4.8 以前とは別アプリです。開発は従来どおり `./dev.ps1` を使います。配布時は両ABIのビルド後、署名用の環境変数 `MIMIC_KEYSTORE`（鍵ファイルのパス）と `MIMIC_STORE_PASS`（パスワード）をローカルで設定して `./p2p.ps1` を実行します。署名エイリアスは `mimic-talk`。鍵がない場合は自動生成せず停止します。署名鍵とパスワードはリポジトリに含めません。
+開発版でトーク一覧を開き、画面中央から右へスワイプして設定、設定から左へスワイプしてトーク一覧に戻ることを2往復確認します。画面の端はAndroidの戻る操作が優先される場合があります。以下の操作も確認します。
+
+- 一覧で左、設定で右への操作、短いドラッグ、縦スクロールでは画面が切り替わらない。
+- 「トークを追加」の上から右にスワイプしても追加ダイアログは開かない。タップでは従来どおり開く。
+- 設定の入力欄内と個別トークでは左右のスワイプでタブが変わらない。上部のタブをタップしても往復できる。
+
+## 受信通知と追いメッセージの検証
+
+`./dev.ps1 -JavaOnly` の ConversationTest で返信が必要なケースと見送りのケースを確認します。`./test-device.ps1 -Serial emulator-5562`（起動中の検証用エミュレーターの番号に変更）では架空の履歴を使い、発信候補の選択結果を固定して、通常の連投が届くまでの保留、即レス切替、時間経過、送信・発信オフによる取消、期限切れ、重複防止、通知の公開範囲を確認します。2時間の実時間待機は行わず検証専用DBの予定を動かします。
+
+任意で、小型Qwenを使った文面選択とAndroidの通知欄への反映も確認できます。検証専用APKをインストールした使い捨てのAVDだけで、次を実行します。ログで今回の `run` の `PASS Qwen local selection and posted message` を確認してください。
+
+```powershell
+$serial = 'emulator-5562'
+$run = [guid]::NewGuid().ToString('N')
+adb -s $serial shell pm grant jp.local.probe.nextcheck android.permission.POST_NOTIFICATIONS
+adb -s $serial push ../Qwen3-0.6B-Q8_0.gguf /sdcard/Android/data/jp.local.probe.nextcheck/files/choice.gguf
+adb -s $serial shell am force-stop jp.local.probe.nextcheck
+adb -s $serial shell am start -W -n jp.local.probe.nextcheck/jp.local.probe.DeviceFeaturesTest --es run $run --ez followModel true
+adb -s $serial logcat -s MTCheck
+```
+
+## Mimic Talk v5.4 の配布版（versionCode 18）
+
+配布用IDは `io.github.servingrice.mimictalk`、Java と JNI の名前空間は `jp.local.probe` です。v4.9・v5.0・v5.1・v5.2・v5.3 と同じ署名で更新できます。v4.8 以前とは別アプリです。開発は従来どおり `./dev.ps1` を使います。配布時は両ABIのビルド後、署名用の環境変数 `MIMIC_KEYSTORE`（鍵ファイルのパス）と `MIMIC_STORE_PASS`（パスワード）をローカルで設定して `./p2p.ps1` を実行します。署名エイリアスは `mimic-talk`。鍵がない場合は自動生成せず停止します。署名鍵とパスワードはリポジトリに含めません。

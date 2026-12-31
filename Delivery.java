@@ -132,7 +132,8 @@ final class Delivery {
             else if(again)schedule(true);
         }
         void commit(Mailbox.Result result,Mailbox.Result rr){
-            boolean fresh=false,changed=false;
+            boolean changed=false;
+            StringJoiner incoming=new StringJoiner("\n");
             String nick=null;
             app.db.beginTransaction();
             try{
@@ -160,7 +161,7 @@ final class Delivery {
                         app.db.execSQL("UPDATE msgs SET delivered=1 WHERE room=? AND mid=? AND mine=1 AND delivered<>5",new Object[]{room,m[1]});
                         changed=true;
                     }else{
-                        fresh|=app.store(room,m[1],m[2],false);
+                        if(app.store(room,m[1],m[2],false))incoming.add(m[2]);
                     }
                 }
                 if(rr!=null){
@@ -176,12 +177,10 @@ final class Delivery {
                 app.db.setTransactionSuccessful();
             }finally{app.db.endTransaction();}
             if(nick!=null&&room.equals(app.id))app.peer=nick;
+            boolean fresh=incoming.length()>0;
             if(fresh&&room.equals(app.id))app.mirror.learn();
             if(changed||fresh){app.rev++;app.publish();}
-            if(fresh&&!room.equals(app.visible)&&app.nm.areNotificationsEnabled()){
-                try{app.nm.notify(room,52,app.notice("inbox","新着メッセージ","タップしてトークを開く",room).setAutoCancel(true).build());}
-                catch(SecurityException ignored){}
-            }
+            if(fresh)app.notifyMessage(room,false,incoming.toString());
         }
     }
 }

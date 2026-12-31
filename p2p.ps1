@@ -16,7 +16,7 @@ if (!(Test-Path zxing-core.jar)) {
 }
 if ((Get-FileHash zxing-core.jar -Algorithm SHA256).Hash -ne $qrHash) { throw 'ZXing SHA-256 mismatch' }
 Copy-Item llama/LICENSE assets/llama-license.txt
-$apk = 'Mimic-Talk-v5.3.apk'
+$apk = 'Mimic-Talk-v5.4.apk'
 $keyStore = $env:MIMIC_KEYSTORE
 if (!$Development -and (!$keyStore -or !$env:MIMIC_STORE_PASS -or !(Test-Path -LiteralPath $keyStore))) {
     throw 'Set MIMIC_KEYSTORE and MIMIC_STORE_PASS to sign a release, or use dev.ps1.'
@@ -36,7 +36,7 @@ if ($Development) {
     }
     $xml.Save((Join-Path $PSScriptRoot $manifest))
 }
-javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar;rtc/classes.jar;zxing-core.jar" -d classes48 Main.java SettingsScreen.java RoomIcon.java Glyph.java ComputeLifecycle.java ComputePolicy.java Dialect.java LineContinuation.java Lab.java InferService.java PeerService.java MessengerApp.java Wire.java Talk.java InviteQr.java QrScan.java Persona.java AddressTerms.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java ChatMemory.java Mirror.java Relay.java Discovery.java Mailbox.java Delivery.java MailJob.java Rhythm.java ReplyAlarm.java Conversation.java LineHistory.java LineImport.java LineShare.java LabScreen.java
+javac -encoding UTF-8 -source 11 -target 11 -classpath "$jar;rtc/classes.jar;zxing-core.jar" -d classes48 Main.java SettingsScreen.java RoomIcon.java Glyph.java ComputeLifecycle.java ComputePolicy.java Dialect.java LineContinuation.java Lab.java InferService.java PeerService.java MessengerApp.java Wire.java Talk.java InviteQr.java QrScan.java Persona.java AddressTerms.java ChatFormat.java Retrieval.java StyleGuide.java JapaneseReply.java ChatMemory.java Mirror.java Relay.java Discovery.java Mailbox.java Delivery.java MailJob.java Rhythm.java ReplyAlarm.java Conversation.java FollowUp.java LineHistory.java LineImport.java LineShare.java LabScreen.java
 Assert-ProbeExit
 jar cf app.jar -C classes48 jp
 Assert-ProbeExit

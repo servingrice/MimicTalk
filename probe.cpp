@@ -58,6 +58,11 @@ API(void,release)(JNIEnv*,jobject,jlong ptr){delete (Engine*)ptr;}
 API(void,stopRun)(JNIEnv*,jobject,jlong ptr){signal(stopped,true);}
 API(void,resetRun)(JNIEnv*,jobject,jlong ptr){signal(stopped,false);}
 API(void,pauseCompute)(JNIEnv*,jobject,jboolean pause){signal(blocked,pause);}
+// Only called while idle or on the serial inference worker.
+API(jboolean,healthy)(JNIEnv*,jobject,jlong ptr){
+    auto e=(Engine*)ptr;
+    return e && e->model && e->ctx && llama_get_model(e->ctx)==e->model && llama_n_ctx(e->ctx)>0;
+}
 API(jint,threads)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->threads;}
 API(jboolean,isJP)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->jp;}
 API(jboolean,isGemma)(JNIEnv*,jobject,jlong ptr){return ((Engine*)ptr)->gemma;}

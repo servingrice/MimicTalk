@@ -1,6 +1,7 @@
 package jp.local.probe;
 
 import android.app.Activity;
+import android.app.Notification;
 import android.os.Bundle;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -64,6 +65,8 @@ public final class DeviceFeaturesTest extends Activity {
         check(value(db,"SELECT count(*) FROM line_clock WHERE room=?",source)==120);
         lab.setInstantReplies(false);
         app.select(source);
+        app.mirror.erase();
+        app.pref.edit().remove("starter-"+source).apply();
         app.mirror.profile=app.mirror.memory.read(source,"アオ","",20,()->false);
         Mirror.Job job=app.mirror.new Job("今日は何時に集合？");
         check(job.dueAt>job.readAt&&job.readAt>job.sent);
@@ -79,6 +82,7 @@ public final class DeviceFeaturesTest extends Activity {
         check(value(db,"SELECT count(*) FROM ai_turns WHERE room=? AND ok=1 AND seen=1 AND due>=opened",source)==1);
         app.mirror.erase();
         replies(app,source);
+        followUps(app,source);
         // Only the target's messages inside the selected window are evidence.
         StringBuilder history=new StringBuilder("2026/04/11\n");
         for(int i=0;i<20;i++){
@@ -144,6 +148,164 @@ public final class DeviceFeaturesTest extends Activity {
         check(value(db,"SELECT count(*) FROM ai_turns WHERE room=? AND ok=1 AND due<"+active.dueAt,key)==1);
         mirror.erase();
     }
+    static void message(Notification n,String title,String body){
+        check(n.visibility==Notification.VISIBILITY_PRIVATE&&n.contentIntent!=null);
+        check(title.contentEquals(n.extras.getCharSequence(Notification.EXTRA_TITLE)));
+        check(body.contentEquals(n.extras.getCharSequence(Notification.EXTRA_TEXT)));
+        check("Mimic Talk".contentEquals(n.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE)));
+        check("新着メッセージ".contentEquals(n.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT)));
+    }
+    static Mirror.Job planned(MessengerApp app,String key){
+        Lab lab=(Lab)app.ctx;
+        Mirror.Job normal=app.mirror.new Job("明日集まろう");
+        lab.job=normal;normal.count=2;
+        lab.text="いいね||何時に集合する？";
+        normal.finish(true);
+        lab.job=null;
+        check(lab.queue.size()==1);
+        Mirror.Job checkIn=lab.queue.remove();
+        check(checkIn.follow!=null&&checkIn.key.equals(key));
+        lab.text=checkIn.follow.select("1");
+        return checkIn;
+    }
+    static void followUps(MessengerApp app,String key){
+        Lab lab=(Lab)app.ctx;
+        SQLiteDatabase db=app.db;
+        Mirror mirror=app.mirror;
+        ReplyAlarm.Timer timer=mirror.timer;
+        lab.changeWindow(20);
+        mirror.profile=mirror.memory.read(key,"アオ","",20,()->false);
+        message(app.messageNotice(key,true,"本文"),"アオのミミック","本文");
+        message(app.messageNotice(key,false,"本文"),"アオ","本文");
+        String pending="SELECT count(*) FROM ai_turns WHERE room=? AND kind=3 AND ok=3";
+        String arrived="SELECT count(*) FROM ai_turns WHERE room=? AND kind=3 AND ok=1";
+        Mirror.Job job=planned(app,key);
+        job.finish(true);
+        check(value(db,pending+" AND due=0",key)==1);
+        db.execSQL("UPDATE ai_turns SET opened=1,due=2 WHERE room=? AND kind=0",new Object[]{key});
+        timer.tick();
+        check(value(db,pending+" AND due=0",key)==1);
+        long before=System.currentTimeMillis();
+        lab.setInstantReplies(true);
+        timer.expediteReplies(before);
+        check(value(db,pending+" AND due>="+(before+FollowUp.WAIT),key)==1);
+        check(value(db,arrived,key)==0);
+        db.execSQL("UPDATE ai_turns SET due=? WHERE room=? AND kind=3",new Object[]{before,key});
+        timer.tick();timer.tick();
+        check(value(db,arrived,key)==1&&value(db,pending,key)==0);
+        mirror.erase();
+
+        Mirror.Job immediate=planned(app,key);
+        immediate.finish(true);
+        check(value(db,pending+" AND due="+(immediate.sent+FollowUp.WAIT),key)==1);
+        mirror.toggle(key);
+        check(value(db,pending,key)==0);
+        mirror.erase();
+        mirror.toggle(key);
+        Mirror.Job cancel=planned(app,key);
+        lab.job=cancel;
+        mirror.send("10時にしよう");
+        check(cancel.cancelled&&lab.queue.size()==1);
+        cancel.finish(true);
+        lab.queue.clear();lab.job=null;
+        check(value(db,pending,key)==0);
+        mirror.erase();
+
+        planned(app,key).finish(true);
+        check(value(db,pending,key)==1);
+        lab.job=mirror.new Job(key,mirror.profile,System.currentTimeMillis()+10000);
+        mirror.send("10時にしよう");
+        check(value(db,pending,key)==0);
+        lab.queue.clear();lab.job=null;
+        mirror.erase();
+        planned(app,key).finish(true);
+        db.execSQL("UPDATE ai_turns SET due=1 WHERE room=? AND kind=3",new Object[]{key});
+        timer.tick();
+        check(value(db,pending,key)==0&&value(db,arrived,key)==0);
+        mirror.erase();
+        lab.setInstantReplies(false);
+    }
+    // Simulate native failures without loading a multi-GB model in the test suite.
+    static final class RecoveryLab extends Lab {
+        int loads,runs,failures;
+        RecoveryLab(Lab app,int failures){
+            attachBaseContext(app);
+            prefs=app.getSharedPreferences("recovery-test",MODE_PRIVATE);
+            this.failures=failures;
+            model=android.net.Uri.fromFile(new java.io.File(app.getApplicationInfo().sourceDir)).toString();
+            engine=1;
+        }
+        @Override boolean healthy(long h){return h!=0;}
+        @Override int threads(long h){return 2;}
+        @Override void release(long h){}
+        @Override long load(int fd,boolean search){loads++;return 2;}
+        @Override int run(long h,byte[] input,int limit,boolean fresh,float temperature,float penalty){
+            runs++;
+            if(runs<=failures)return -2;
+            count=1;return 0;
+        }
+        int checkRun(){return runChecked(new byte[]{1},4,true,0,1);}
+    }
+    static void recovery(Lab app){
+        check(!app.healthy(0));
+        RecoveryLab retry=new RecoveryLab(app,1);
+        check(retry.checkRun()==0&&retry.loads==1&&retry.runs==2);
+        RecoveryLab broken=new RecoveryLab(app,3);
+        check(broken.checkRun()==-2&&broken.loads==1&&broken.runs==2);
+        RecoveryLab ready=new RecoveryLab(app,0);
+        ready.restoreModel();
+        check(ready.checkRun()==0&&ready.loads==0&&ready.runs==1);
+        RecoveryLab missing=new RecoveryLab(app,0);
+        missing.engine=0;
+        check(missing.checkRun()==0&&missing.loads==1&&missing.runs==1);
+        missing.stop=true;
+        check(missing.checkRun()==2&&missing.runs==1);
+        missing.engine=0;
+        missing.prefs.edit().remove("last").apply();
+        missing.restoreModel();
+        check(!missing.canRestore()&&missing.state==Lab.IDLE);
+    }
+    // Optional emulator check with a local Qwen GGUF, notification permission and a synthetic plan.
+    void checkModel(MessengerApp app,String run){
+        Lab lab=(Lab)app.ctx;
+        String key=app.id;
+        lab.changeWindow(20);
+        app.mirror.profile=app.mirror.memory.read(key,"アオ","",20,()->false);
+        lab.setInstantReplies(true);
+        Mirror.Job job=planned(app,key);
+        lab.job=job;
+        lab.worker.execute(()->{
+            try(android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(
+                    new java.io.File(getExternalFilesDir(null),"choice.gguf"),android.os.ParcelFileDescriptor.MODE_READ_ONLY)){
+                lab.engine=lab.load(fd.getFd(),false);
+                check(lab.healthy(lab.engine));
+                lab.maxWorkers=lab.threads(lab.engine);
+                lab.resetRun(lab.engine);
+                int rc=job.infer();
+                check(rc==0&&!lab.text.isEmpty());
+                lab.release(lab.engine);lab.engine=0;
+                lab.main.post(()->{
+                    job.finish(true);lab.job=null;
+                    app.db.execSQL("UPDATE ai_turns SET due=? WHERE room=? AND kind=3 AND ok=3",new Object[]{System.currentTimeMillis()-1,key});
+                    app.mirror.timer.tick();
+                    lab.main.postDelayed(()->{
+                        try{
+                            boolean found=false;
+                            for(android.service.notification.StatusBarNotification item:app.nm.getActiveNotifications()){
+                                if(item.getId()==45&&key.equals(item.getTag())){
+                                    message(item.getNotification(),"アオのミミック",lab.text);
+                                    found=true;
+                                }
+                            }
+                            check(found);
+                            app.mirror.erase();lab.setInstantReplies(false);
+                            Log.i("MTCheck",run+" PASS Qwen local selection and posted message");
+                        }catch(Throwable e){Log.e("MTCheck",run+" FAIL notification",e);}
+                    },1500);
+                });
+            }catch(Throwable e){Log.e("MTCheck",run+" FAIL local selection",e);}
+        });
+    }
     public void onCreate(Bundle b){
         super.onCreate(b);
         if(!getPackageName().equals("jp.local.probe.nextcheck"))throw new SecurityException();
@@ -151,7 +313,9 @@ public final class DeviceFeaturesTest extends Activity {
         TextView out=new TextView(this);setContentView(out);
         try{
             test(MessengerApp.get(this));
-            Log.i("MTCheck",run+" PASS snapshots, roles, queue isolation, windows, timing, dialect, standard Japanese and instant replies");out.setText("PASS");
+            recovery((Lab)getApplication());
+            if(getIntent().getBooleanExtra("followModel",false)){checkModel(MessengerApp.get(this),run);return;}
+            Log.i("MTCheck",run+" PASS follow-ups, private message notifications, recovery, snapshots, roles, queue isolation, windows, timing, dialect, standard Japanese and instant replies");out.setText("PASS");
         }catch(Throwable error){Log.e("MTCheck",run+" FAIL",error);out.setText("FAIL");}
     }
 }
