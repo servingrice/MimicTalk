@@ -14,7 +14,10 @@ import java.text.SimpleDateFormat;
 
 public class Talk extends LabScreen {
     MessengerApp a;
-    LinearLayout root;
+    LinearLayout root,home;
+    TabPager pager;
+    SettingsScreen options;
+    boolean returnToMirror,dirtyList;
     TextView who,detail;
     Button setupAI;
     ImageButton send;
@@ -26,6 +29,7 @@ public class Talk extends LabScreen {
     static final int SCAN=783;
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        options.onActivityResult(request,result,data);
         if(request==SCAN&&result==RESULT_OK&&data!=null)setup(false,data.getStringExtra("invite"));
         if(request==LineImport.PICK&&result==RESULT_OK&&data!=null)importer.read(data.getData());
     }
@@ -52,22 +56,34 @@ public class Talk extends LabScreen {
     public void onCreate(Bundle b){
         super.onCreate(b);lab=(Lab)getApplication();a=MessengerApp.get(this);importer=new LineImport(this);
         root=col();background(root);
+        home=col();pager=new TabPager(this);tabs(home,pager);
+        home.addView(pager,new LinearLayout.LayoutParams(-1,0,1));
+        options=new SettingsScreen(this,pager.settings);
+        pager.select(false,false);
         if(b==null)notificationPermission(lab,false);
         String key=b==null?getIntent().getStringExtra("open"):b.getString("room");
         String target=b==null?getIntent().getStringExtra("mirror"):b.getString("mirror");
         if(target!=null){list();showAI(target);}
-        else if(key!=null&&!key.isEmpty()){list();open(key);}else list();
+        else if(key!=null&&!key.isEmpty()){list();open(key);}else{
+            list();
+            if(b==null?getIntent().getBooleanExtra("settings",false):b.getBoolean("settings"))pager.select(true,false);
+        }
     }
     protected void onNewIntent(Intent i){
         super.onNewIntent(i);
         if(i.hasExtra("mirror"))showAI(i.getStringExtra("mirror"));
         else if(i.hasExtra("open"))open(i.getStringExtra("open"));
-        else list();
+        else{list();pager.select(i.getBooleanExtra("settings",false),false);}
     }
-    protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);if(room)b.putString(ai?"mirror":"room",a.id);}
-    public void onBackPressed(){if(room)list();else super.onBackPressed();}
-    public void onStart(){super.onStart();a.mirror.timer.tick();visible=true;a.update=observer;refresh();if(!ai)a.delivery.all(()->{});}
-    public void onStop(){visible=false;if(a.update==observer){a.update=null;a.visible=a.aiVisible="";}super.onStop();}
+    protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);if(room)b.putString(ai?"mirror":"room",a.id);else b.putBoolean("settings",pager.selected);}
+    public void onBackPressed(){
+        if(room)list();
+        else if(returnToMirror&&pager.selected)conversation(true);
+        else if(pager.selected)pager.select(false,true);
+        else super.onBackPressed();
+    }
+    public void onStart(){super.onStart();a.mirror.timer.tick();visible=true;a.update=observer;options.active(!room&&pager.selected);refresh();if(!ai)a.delivery.all(()->{});}
+    public void onStop(){visible=false;options.active(false);if(a.update==observer){a.update=null;a.visible=a.aiVisible="";}super.onStop();}
     LinearLayout headerAvatar;
     ScrollView rooms;
     TextView singleLineLabel(LinearLayout parent,String text,int size){
@@ -77,7 +93,21 @@ public class Talk extends LabScreen {
         v.setGravity(Gravity.CENTER_VERTICAL);return v;
     }
     void settings(){
-        startActivity(new Intent(this,SettingsScreen.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        boolean fromMirror=room&&ai;
+        list();returnToMirror=fromMirror;pager.select(true,false);
+    }
+    void pageChanged(){
+        if(!pager.selected){
+            returnToMirror=false;
+            options.entry.clearFocus();
+            getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(),0);
+        }
+        options.active(visible&&!room&&pager.selected);
+        if(!room&&!pager.selected&&dirtyList&&home.isAttachedToWindow())refreshList();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] names,int[] results){
+        super.onRequestPermissionsResult(code,names,results);
+        if(options!=null)options.showNotice();
     }
     void addTalk(){
         String[] items={"新規トークを作成","QRコードを読み取って参加","招待コードで参加","LINEのトーク履歴を読み込む"};
@@ -115,10 +145,17 @@ public class Talk extends LabScreen {
         dialog.show();w.setLayout(Math.min(dp(400),getResources().getDisplayMetrics().widthPixels-dp(48)),-2);
     }
     void list(){
-        int offset=rooms!=null?rooms.getScrollY():0;
         stash();room=false;ai=false;a.visible=a.aiVisible="";root.removeAllViews();
         headerAvatar=null;peerIcon=null;
-        tabs(root,false,this::settings);
+        root.addView(home,-1,-1);
+        pager.select(false,false);
+        refreshList();
+    }
+    void refreshList(){
+        dirtyList=false;
+        int offset=rooms!=null?rooms.getScrollY():0;
+        LinearLayout root=pager.talks;
+        root.removeAllViews();
         TextView add=label(root,"＋ トークを追加",15,white);strong(add);
         LinearLayout.LayoutParams button=new LinearLayout.LayoutParams(-1,-2);
         button.setMargins(dp(16),dp(4),dp(16),0);add.setLayoutParams(button);add.setGravity(Gravity.CENTER);
@@ -445,7 +482,8 @@ public class Talk extends LabScreen {
     }
     void conversation(boolean simulate){
         stash();ai=simulate;prepareStart=ai;draftKey=a.id+ai;a.visible=a.aiVisible="";
-        room=true;root.removeAllViews();revision=-1;
+        room=true;returnToMirror=false;options.active(false);
+        root.removeAllViews();revision=-1;
         peerIcon=decodeIcon(RoomIcon.read(a,a.id));
         LinearLayout top=row(root);top.setBackgroundColor(white);top.setMinimumHeight(dp(62));
         shade(top,4,0xff586171);pad(top,4,0);
@@ -519,7 +557,13 @@ public class Talk extends LabScreen {
     }
 
     void refresh(){
-        if(!room){if(visible)list();return;}
+        if(!room){
+            if(visible){
+                if(pager.selected)dirtyList=true;
+                else refreshList();
+            }
+            return;
+        }
         who.setText(a.peer+(ai?"のミミック":a.imported()?"のLINE履歴":"とトーク"));
         if(!(a.peer+a.mirror.automatic(a.id)).equals(headerAvatar.getTag()))showHeaderIcon();
         if(ai){if(visible){a.aiVisible=a.id;a.nm.cancel(a.id,45);}refreshAI();return;}
@@ -633,7 +677,7 @@ public class Talk extends LabScreen {
         root.removeCallbacks(checkRead);
         if(resumed&&room&&!ai&&!a.imported())root.postDelayed(checkRead,250);
     }
-    protected void onResume(){super.onResume();resumed=true;lab.restoreModel();queueCheck();}
+    protected void onResume(){super.onResume();resumed=true;lab.restoreModel();options.showNotice();queueCheck();}
     protected void onPause(){resumed=false;root.removeCallbacks(checkRead);super.onPause();}
     public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);if(root!=null&&focus)queueCheck();

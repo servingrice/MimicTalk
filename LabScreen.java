@@ -84,60 +84,26 @@ abstract class LabScreen extends Activity {
         v.setContentDescription(name);v.setOnClickListener(click);
         v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x20003180),null,bg(white,32)));
     }
-    private View tabHeader;
-    private Runnable switchTab;
-    private boolean settingsTab,watchSwipe,draggingTab;
-    private float startX,startY;
-
-    @Override public boolean dispatchTouchEvent(MotionEvent event){
-        int action=event.getActionMasked();
-        if(action==MotionEvent.ACTION_DOWN){
-            startX=event.getRawX();startY=event.getRawY();
-            draggingTab=false;
-            // The conversation view replaces the tab header. Leave its gestures alone.
-            watchSwipe=tabHeader!=null&&tabHeader.isShown()&&!editingTextAt((int)startX,(int)startY);
-        }
-        if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL)watchSwipe=false;
-        float dx=event.getRawX()-startX,dy=Math.abs(event.getRawY()-startY);
-        if(watchSwipe&&!draggingTab){
-            int slop=ViewConfiguration.get(this).getScaledTouchSlop();
-            if(Math.max(Math.abs(dx),dy)>slop){
-                if(Math.abs(dx)<dy*1.5f)watchSwipe=false;
-                else{
-                    // Cancel the pressed card/button before it can also register a click.
-                    MotionEvent cancel=MotionEvent.obtain(event);
-                    cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    super.dispatchTouchEvent(cancel);
-                    cancel.recycle();
-                    draggingTab=true;
-                }
-            }
-        }
-        if(!draggingTab)return super.dispatchTouchEvent(event);
-        if(action==MotionEvent.ACTION_UP&&watchSwipe&&tabHeader.isShown()
-                &&(settingsTab?-dx:dx)>=Math.max(dp(64),dy*1.5f))switchTab.run();
-        return true;
-    }
-    boolean editingTextAt(int x,int y){
-        View focused=getCurrentFocus();
-        Rect bounds=new Rect();
-        return focused instanceof TextView&&((TextView)focused).isTextSelectable()
-            &&focused.getGlobalVisibleRect(bounds)&&bounds.contains(x,y);
-    }
-    void tabs(LinearLayout root,boolean settings,Runnable change){
+    void tabs(LinearLayout root,TabPager pager){
         LinearLayout head=row(root);head.setPadding(dp(16),dp(10),dp(6),dp(18));
-        tabHeader=head;settingsTab=settings;switchTab=change;
-        LinearLayout tabs=new LinearLayout(this);tabs.setBackground(outline(0xfff2f3f6,22));
+        LinearLayout tabs=new LinearLayout(this);tabs.setTranslationZ(dp(5));
         tabs.setGravity(Gravity.CENTER);pad(tabs,4,4);tabs.setClipToPadding(false);
-        head.addView(tabs,-2,-2);
+        FrameLayout track=new FrameLayout(this);
+        track.setBackground(outline(0xfff2f3f6,22));
+        head.addView(track,-2,-2);
+        pager.pill=new View(this);pager.pill.setBackground(bg(white,20));shade(pager.pill,3,0xff72788a);
+        pager.pill.setPivotX(0);pager.pill.setPivotY(0);
+        FrameLayout.LayoutParams pillSize=new FrameLayout.LayoutParams(dp(68),dp(32));
+        pillSize.leftMargin=pillSize.topMargin=dp(4);
+        track.addView(pager.pill,pillSize);track.addView(tabs,-2,-2);
+        tabs.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->pager.position(pager.progress));
         for(int i=0;i<2;i++){
-            boolean selected=(i==1)==settings;
+            final boolean settings=i==1;
             TextView tab=new TextView(this);
             tab.setText(i==0?"トーク":"設定");tab.setTextSize(15);tab.setSingleLine();
-            tab.setTextColor(selected?ink:muted);tab.setSelected(selected);
+            pager.labels[i]=tab;
             tab.setGravity(Gravity.CENTER);tab.setMinHeight(dp(32));tab.setMinWidth(dp(i==0?68:54));
-            if(selected){strong(tab);tab.setBackground(bg(white,20));shade(tab,3,0xff72788a);}
-            else tab.setOnClickListener(v->change.run());
+            tab.setOnClickListener(v->pager.select(settings,true));
             tabs.addView(tab,-2,-2);
         }
         head.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));

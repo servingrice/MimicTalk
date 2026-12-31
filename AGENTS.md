@@ -30,12 +30,13 @@ Galaxy S24 で LLM-jp-4 を端末内実行する検証から始まった。モ�
 | v5.2 | 即レスモード、返信予定に応じた推論速度、バックグラウンド計算の切り替え、LINE履歴の引き継ぎ、方言の傾向、学習量の5段階設定 |
 | v5.3 | 方言を判定できない場合は標準語で返信し、学習内容にも表示 |
 | v5.4 | モデルの自動復元、名前・本文付き通知、未決事項の追いメッセージ、タブのスワイプ切替 |
+| v5.5 | 一覧から左で設定、右で一覧に戻る。指に追従するページ切り替え |
 
 ## 機能ごとの変更箇所と守る動作
 
 ### 設定・端末内推論
 
-- Main.java、SettingsScreen.java、LabScreen.java、RoomIcon.java、Glyph.java、Lab.java、InferService.java、ChatFormat.java、probe.cpp、paging.h、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
+- Main.java、TabPager.java、SettingsScreen.java、LabScreen.java、RoomIcon.java、Glyph.java、Lab.java、InferService.java、ChatFormat.java、probe.cpp、paging.h、CMakeLists.txt。Android 11 以降、arm64-v8a と x86_64。対応する GGUF はユーザーが選ぶ。モデルは APK に含めず、本人との通信だけなら不要。
 - AIの学習は双方合わせて選択した直近20・40・60・80・100通（初期値60通）からの口調抽出と検索。モデルの重みは更新しない。あだ名候補の5回判定だけは選択した2人の全履歴を使う。AddressTerms.java が呼び方を判定し、手動設定は voice_names に保持する。Persona.java と StyleGuide.java が統計と口調マニュアルを作り、Retrieval.java と ChatMemory.java が会話ペア、ベクトル検索とSQLite保存を担当する。Mirror.java は学習、AI履歴、生成を調整し、JapaneseReply.java が日本語を確認する。検索用の Qwen3-Embedding と生成用のモデルは別のコンテキストを使う。AIの履歴を本人の発言として再学習しない。本人とAIの表示、保存先、送信先を区別する。
 
 - ComputePolicy.java でモデル別の処理時間を推定し、probe.cpp で実際のスレッド数とトークン間隔を調整する。ComputeLifecycle.java は画面、ロック、Activity、省電力モードから実行可否を判断する。中断時は推論と埋め込みの両方を止め、キャンセルは待機中にも受け付ける。
